@@ -1,0 +1,51 @@
+# Go build and test output
+/bin/
+/build/
+*.test
+*.exe
+*.exe~
+*.out
+coverage.*
+/coverage/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node and frontend
+node_modules/
+dist/
+
+# Local credentials and private keys
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+id_ecdsa
+id_dsa
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local storage, database exports, and raw OCR input
+/minio-data/
+/postgres-data/
+/pgdata/
+/data/minio/
+/data/postgres/
+/volumes/minio/
+/volumes/postgres/
+*.dump
+*.sql.gz
+tmp/
+/data/ocr-raw/

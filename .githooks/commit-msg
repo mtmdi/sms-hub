@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+subject=
+IFS= read -r subject < "$1" || [ -n "$subject" ] || {
+    printf '%s\n' 'Commit message requires a subject.' >&2
+    exit 1
+}
+
+case "$subject" in
+    'Merge '*|'Revert '*) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$subject" |
+    grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: .{3,72}$'; then
+    printf '%s\n' 'Use a Conventional Commit subject, such as docs(spec): describe the change.' >&2
+    exit 1
+fi

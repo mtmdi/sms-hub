@@ -1,0 +1,80 @@
+#!/bin/sh
+set -eu
+
+branch=$(git symbolic-ref --quiet --short HEAD) || {
+    printf '%s\n' 'Commit from a scoped branch with an attached HEAD.' >&2
+    exit 1
+}
+
+if [ "$branch" = main ] && [ "${ALLOW_MAIN_COMMIT:-0}" != 1 ]; then
+    printf '%s\n' 'Direct commits to main require the authorized bootstrap exception.' >&2
+    exit 1
+fi
+
+check_dir=$(mktemp -d "${TMPDIR:-/tmp}/sms-hub-pre-commit.XXXXXX")
+cleanup() {
+    rm -f "$check_dir/paths" "$check_dir/patch"
+    rmdir "$check_dir"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+
+git diff --cached --no-renames --name-only --diff-filter=ACMRT -z -- > "$check_dir/paths"
+xargs -0 sh -c '
+    set -eu
+    for path do
+        lower_path=$(printf "%s" "$path" | LC_ALL=C tr "[:upper:]" "[:lower:]")
+        lower_name=${lower_path##*/}
+
+        case "$lower_name" in
+            .env*)
+                if [ "${path##*/}" != .env.example ]; then
+                    printf "Blocked staged environment file: %s\n" "$path" >&2
+                    exit 1
+                fi
+                ;;
+            *.pem|*.key|*.p12|*.pfx|id_rsa|id_ed25519|id_ecdsa|id_dsa|*.dump|*.sql.gz)
+                printf "Blocked staged key or database export: %s\n" "$path" >&2
+                exit 1
+                ;;
+        esac
+
+        case "$lower_path" in
+            data/ocr-raw/*|*/data/ocr-raw/*)
+                printf "Blocked staged raw OCR input: %s\n" "$path" >&2
+                exit 1
+                ;;
+        esac
+
+        case "$lower_name" in
+            *.jpg|*.jpeg|*.png|*.gif|*.webp|*.avif|*.heic|*.heif|*.tif|*.tiff|*.bmp|*.ico|*.svg)
+                size=$(git cat-file -s ":0:$path")
+                if [ "$size" -gt 500000 ]; then
+                    printf "Blocked staged image over 500 KB: %s\n" "$path" >&2
+                    exit 1
+                fi
+                ;;
+        esac
+    done
+' staged-paths < "$check_dir/paths"
+
+git diff --cached --no-renames --no-ext-diff --no-textconv --no-color \
+    --unified=0 --diff-filter=ACMRT -- > "$check_dir/patch"
+
+LC_ALL=C awk '
+    /^diff --git / { hunk = 0; next }
+    /^@@ / { hunk = 1; next }
+    hunk && /^\+/ {
+        if ($0 ~ /-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----/ ||
+            $0 ~ /AKIA[0-9A-Z]{16}/ ||
+            $0 ~ /ghp_[A-Za-z0-9]{36}/ ||
+            $0 ~ /github_pat_[A-Za-z0-9_]{22,}/ ||
+            $0 ~ /xox[baprs]-[A-Za-z0-9-]{10,}/) {
+            found = 1
+        }
+    }
+    END { exit found ? 1 : 0 }
+' "$check_dir/patch" || {
+    printf '%s\n' 'Blocked a potential credential in staged additions. Inspect the staged diff privately.' >&2
+    exit 1
+}
