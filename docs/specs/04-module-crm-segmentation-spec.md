@@ -35,7 +35,7 @@
 | `BR-CRM-012` | GET مخاطبان ردیف حذف نرم‌شده را حذف و نتایج را با `(created_at DESC, contact_id DESC)` صفحه‌بندی می‌کند. فیلترهای wire فقط مطابق SPEC-03 هستند و cursor با scope، principal و فیلترها پیوند دارد. شمار پیش‌فرض ۲۰ و سقف ۱۰۰ است. کاربر فاقد نقش، هیچ سطر یا شمار مخاطب دریافت نمی‌کند. |
 | `BR-CRM-013` | نمایش عادی در پنل شماره را ماسک می‌کند و نمایش کامل تنها در عملیات مجاز با دسترسی فعلی نقش ممکن است. DTO مجاز `Contact` در شبکهٔ خصوصی `phone_e164` canonical دارد. ماسک به ستون یا فیلد پاسخ CRM تبدیل نمی‌شود. فیلتر tag و جست‌وجوی توسعه‌یافته روی سرویس خواندن داخلی `CRM` عمل می‌کنند و query تازه‌ای به GET مخاطبان نمی‌دهند. |
 | `BR-CRM-014` | `tags.slug` ثابت با `^[a-z0-9][a-z0-9_-]{0,63}$` است. عنوان `label_fa` طبق `BR-CRM-003` نرمال و تا ۱۲۰ نویسه است. FK و قید مرکب `(contact_id, tag_id)` تکرار عضویت را منع می‌کنند. attach موجود یا detach ناموجود اثر صفر دارد. در bulk، پس از حذف تکرار شناسه‌های ورودی، اعتبار همهٔ موارد پیش از تغییر بررسی و کل عملیات در یک تراکنش انجام می‌شود. برچسب حذف نرم‌شده برای انتساب تازه فعال نیست. |
-| `BR-CRM-015` | عملیات OPT_OUT در یک commit پس از قفل ردیف مخاطب، `consent_audit_logs` را append و `opt_out_marketing=true` و `opt_out_at` را ثبت می‌کند. کلید رویداد HMAC از هویت پایدار کانال و منبع محاسبه می‌شود. بازپخش همان هویت، رخداد و تغییر نسخهٔ تازه ندارد. نقش کاربردی حق UPDATE/DELETE/TRUNCATE روی دفتر ندارد. اثر منع برای تصمیم تبلیغاتی خوانده‌شده پس از commit معتبر است. |
+| `BR-CRM-015` | پس از قفل ردیف مخاطب، رخداد جدید OPT_OUT به `consent_audit_logs` افزوده می‌شود. اگر بنا بر `BR-CRM-016` همین رخداد وضعیت جاری را تعیین کند، همان commit مقدار `opt_out_marketing=true` و `opt_out_at=occurred_at` را ثبت می‌کند. کلید رویداد HMAC از هویت پایدار کانال و منبع محاسبه می‌شود. بازپخش همان هویت، رخداد و تغییر نسخهٔ تازه ندارد. نقش کاربردی حق UPDATE/DELETE/TRUNCATE روی دفتر ندارد. اثر منع برای تصمیم تبلیغاتی خوانده‌شده پس از commit معتبر است. |
 | `BR-CRM-016` | re-opt-in فقط با شواهد رضایت صریح برای همان شماره و منبع مجاز در رابط داخلی پذیرفته می‌شود. `OPT_IN` مؤثر پرچم را false و `opt_out_at` را null می‌کند. ترتیب انتخاب وضعیت مؤثر از `occurred_at DESC`، اولویت `OPT_OUT` در زمان برابر و سپس `consent_event_id DESC` پیروی می‌کند. نتیجهٔ دیررس در دفتر ثبت می‌شود و تصمیم تازه‌تر را برنمی‌گرداند. تغییر consent هیچ lookup یا رد در مسیر OTP ایجاد نمی‌کند. |
 | `BR-CRM-017` | مرز ورودی `لغو11` فقط رویداد تأییدشدهٔ دریافت تبلیغاتی از منبع مورد اعتماد را می‌پذیرد. پس از نرمال‌سازی ارقام و فاصله و اعمال الگوی دقیق کانال، رویداد به `OPT_OUT` با `source=PROVIDER_SIGNAL` تبدیل می‌شود. تطبیق شماره و هویت منبع پیش از append لازم است. مورد انتساب‌ناپذیر به صف بررسی ورودی می‌رود و مخاطب تازه یا رخداد رضایت نامنتسب نمی‌سازد. سیگنال ورودی هیچ مسیر عمومی تازه‌ای در این سند ندارد. |
 | `BR-CRM-018` | فقط DLR معتبر تبلیغاتی `FAILED_BLACKLIST` که به کوشش و شمارهٔ ارسال‌شده تطبیق دارد می‌تواند `telecom_blacklisted` و `telecom_blacklisted_at` را فعال کند. شمارهٔ فعلی مخاطب باید با شمارهٔ تثبیت‌شدهٔ تلاش منطبق باشد. گزارش قدیمی‌تر، تکراری یا نامرتبط مقدار جدیدتر را تغییر نمی‌دهد. هیچ گذار رضایت از این سیگنال استخراج نمی‌شود. پاک‌کردن خودکار با DLR نامرتبط یا تحویل OTP مجاز نیست. سیاست پاک‌سازی عمدی و اثر نهایی آن در CMP به `CRM-OQ-03` وابسته است. |
@@ -92,10 +92,10 @@ Feature: Manage custom attribute definitions
 | اولویت و Actor | `P0`، `ACT-01` و `ACT-03` |
 | API | `POST /api/v1/contacts`، `PATCH /api/v1/contacts/{contact_id}` |
 | جدول‌ها و قواعد | `contacts`، `iran_provinces`، `iran_cities`، `custom_attribute_definitions`. `BR-CRM-001` تا `BR-CRM-007` و `BR-CRM-009` تا `BR-CRM-011` |
-| خطاها | `422 ERR-CRM-003` برای شماره، فیلد یا جغرافیای نامعتبر در اعتبارسنجی دامنه. `422 ERR-SYS-006` برای `age` یا فیلد ناشناخته. `409 ERR-CRM-004` برای شمارهٔ رزرو. PATCH ناموجود `404 ERR-CRM-005` و ETag قدیمی `412 ERR-SYS-004` |
-| خروجی و edge | POST با `Idempotency-Key` و پاسخ `201 Contact`. PATCH با `If-Match` و پاسخ `200 Contact`. کلید بازپخش یکسان طبق `API-SYS-07` همان شناسهٔ نتیجه را می‌دهد. تغییر شماره قید یکتایی را روی مقدار جدید اعمال می‌کند و snapshot قبلی را بازنویسی نمی‌کند. |
+| خطاها | `422 ERR-CRM-003` برای شماره، فیلد یا جغرافیای نامعتبر در اعتبارسنجی دامنه. `422 ERR-SYS-006` برای `age` یا فیلد ناشناخته. `409 ERR-CRM-004` برای شمارهٔ رزرو. در POST، تفاوت fingerprint با کلید قبلی `409 ERR-SYS-002` و در حال ثبت بودن مالک کلید `409 ERR-SYS-003` همراه `Retry-After` است. PATCH ناموجود `404 ERR-CRM-005` و ETag قدیمی `412 ERR-SYS-004` |
+| خروجی و edge | POST با `Idempotency-Key` و پاسخ `201 Contact`. PATCH با `If-Match` و پاسخ `200 Contact`. طبق `API-SYS-07`، بازپخش مجاز با همان کلید و fingerprint در پنجرهٔ `24 h` همان شناسهٔ نتیجه را می‌دهد. تغییر شماره قید یکتایی را روی مقدار جدید اعمال می‌کند و snapshot قبلی را بازنویسی نمی‌کند. |
 
-Core بعد از اعتبارسنجی DTO و قبل از lookup یا درج، شماره و نام را نرمال می‌کند. سپس جغرافیا و رجیستری را با نمای سازگار بررسی و تغییر را همراه ممیزی ثبت می‌کند. `opt_out_marketing` و `telecom_blacklisted` از DTO قابل نوشتن نیستند. ورودی‌های داخلی واردات پس از تایید upstream همین validator دامنه را فراخوانی می‌کنند و منشأ مطابق `contact_source` حفظ می‌شود. مقایسهٔ نسخه، توالی تغییر شماره و قید یکتا را در برابر تماس هم‌زمان محافظت می‌کند.
+Core بعد از اعتبارسنجی DTO و قبل از lookup یا درج، شماره و نام را نرمال می‌کند. `gender` از enum ‏`contact_gender` با مقادیر `MALE`، `FEMALE`، `OTHER` و `UNKNOWN` پیروی می‌کند. در POST، حذف این فیلد مقدار پیش‌فرض `UNKNOWN` را اعمال می‌کند. سپس Core جغرافیا و رجیستری را با نمای سازگار بررسی و تغییر را همراه ممیزی ثبت می‌کند. `opt_out_marketing` و `telecom_blacklisted` از DTO قابل نوشتن نیستند. ورودی‌های داخلی واردات پس از تایید upstream همین validator دامنه را فراخوانی می‌کنند و منشأ مطابق `contact_source` حفظ می‌شود. مقایسهٔ نسخه، توالی تغییر شماره و قید یکتا را در برابر تماس هم‌زمان محافظت می‌کند.
 
 ```gherkin
 Feature: Create and update contact profiles
@@ -129,6 +129,12 @@ Feature: Create and update contact profiles
     When the CRM normalizer validates the date using the declared Jalali calendar
     Then the contact stores birth_date "2024-03-20" and birth_year 2024
     And no static age is stored
+
+  Scenario: AC-CRM-030 - Edge/Concurrency same-key replay
+    Given ACT-03 created a contact with an Idempotency-Key within the replay window
+    When the caller retries with the same key and the same normalized payload
+    Then HTTP 201 returns the original contact_id without inserting another contact
+    And retrying with the same key and a different normalized payload returns HTTP 409 and ERR-SYS-002
 ```
 
 ### FR-CRM-003 — جست‌وجو، فیلتر و صفحه‌بندی مخاطبان
@@ -139,7 +145,7 @@ Feature: Create and update contact profiles
 | API | `GET /api/v1/contacts` و `GET /api/v1/contacts/{contact_id}` |
 | جدول‌ها و قواعد | `contacts`، `iran_provinces`، `iran_cities` و برای فهرست داخلی `tags/contact_tags`. `BR-CRM-012` تا `BR-CRM-014` |
 | خطاها | `401 ERR-AUTH-001`، `403 ERR-AUTH-002`، `400 ERR-SYS-001` برای cursor نامعتبر، `422 ERR-CRM-003` برای فیلتر جغرافیایی ناسازگار، `404 ERR-CRM-005` در جزئیات ناموجود |
-| خروجی و edge | فهرست `200 Page<Contact>` و جزئیات `200 Contact`. query فعلی `cursor`، `limit`، `province_id`، `city_id`، `gender`، `opt_out_marketing` است. |
+| خروجی و edge | فهرست `200 Page<Contact>` و جزئیات `200 Contact` همراه `ETag` جاری برای `If-Match` در PATCH. query فهرست `cursor`، `limit`، `province_id`، `city_id`، `gender` و `opt_out_marketing` است. |
 
 در فهرست داخلی مجاز، جست‌وجوی شماره با برابری canonical و جست‌وجوی نام با پیشوند نرمال‌شدهٔ اولین یا آخرین نام انجام می‌شود. escape wildcard و bind مقدار ضروری است. فیلتر داخلی tag با `EXISTS` روی عضویت و برچسب فعال ترکیب AND با فیلترها دارد. این رفتار برای مصرف‌کنندهٔ داخلی و آزمون دامنه است. wire کنونی از query خارج از allowlist پشتیبانی نمی‌کند. صفحهٔ بعد فقط tuple کوچک‌تر از cursor، در ترتیب کل `(created_at DESC, contact_id DESC)` را برمی‌گرداند. خواندن فهرست با role change دوباره احراز می‌شود. insert با tuple جدیدتر به صفحهٔ قبلی تعلق می‌گیرد. حذف و تغییر فیلترپذیری در فاصلهٔ درخواست‌ها می‌تواند تعداد صفحه را تغییر دهد.
 
@@ -169,6 +175,12 @@ Feature: Search and paginate contacts
     When an authorized internal CRM list request applies the vip-1405 filter
     Then only active matching contacts can be returned
     And no GET /api/v1/contacts wire parameter is introduced for the tag filter
+
+  Scenario: AC-CRM-031 - Happy Path contact detail version
+    Given ACT-03 has read access to an active contact
+    When GET /api/v1/contacts/{contact_id} retrieves that contact
+    Then HTTP 200 returns Contact and the current ETag
+    And the ETag satisfies If-Match for a valid PATCH if the contact version remains current
 ```
 
 ### FR-CRM-004 — مدیریت برچسب‌های مخاطب
@@ -248,6 +260,18 @@ Feature: Process marketing consent
     When the internal command records verified explicit consent at a later occurred_at
     Then one OPT_IN is appended and opt_out_marketing becomes false with opt_out_at null
     And telecom_blacklisted remains true and the OTP policy stays independent
+
+  Scenario: AC-CRM-032 - Edge/Concurrency late opt-out after re-opt-in
+    Given a verified OPT_IN is the effective consent event
+    When a distinct trusted OPT_OUT arrives with an earlier occurred_at
+    Then the earlier OPT_OUT is appended once for audit
+    And opt_out_marketing remains false and opt_out_at remains null
+
+  Scenario: AC-CRM-033 - Edge/Concurrency consent timestamp tie
+    Given a trusted OPT_OUT is effective for an active contact
+    When a verified OPT_IN with the same occurred_at arrives
+    Then the OPT_IN is appended for audit while OPT_OUT remains effective
+    And opt_out_marketing stays true and opt_out_at equals the shared occurred_at
 ```
 
 ### FR-CRM-006 — پیش‌نمایش زندهٔ بخش مخاطبان
@@ -330,12 +354,13 @@ Feature: Save and version a dynamic segment
 
 **درخواست داخلی.** هویت کمپین، نسخهٔ `snapshot_revision` مثبت، `segment_id` و `segment_version` قطعی، `snapshot_at` UTC منجمد، policy صریح blacklist مقتضی، و مجموعهٔ کلیدهای سفارشی مجاز برای تحلیل از manifest داخلی CMP دریافت می‌شوند. خواندن revision منطبق دارای AST معتبر و تعریف فعال شرط آغاز است. دو mode داخلی صریح، هشدار و حفظ مخاطب blacklist در گزینش یا حذف آن از گزینش هستند. CRM تصمیم سرپرست دربارهٔ انتخاب mode را از `CMP` دریافت می‌کند.
 
-**نتیجه.** ترتیب `contact_id ASC` تحت نمای ثابت PostgreSQL است. هر رکورد دقیقاً یک `contact_id`، `phone_e164` و `profile_snapshot` تثبیت‌شده دارد. برای رندر همان تماس، دادهٔ مجاز نام‌ها و ویژگی‌های درج‌شونده در الگو نیز از همان نما با دسترسی محدود به CMP داده می‌شود و بخشی از profile snapshot تحلیلی نیست. صف و ثبت مالی در این رابط ایجاد نمی‌شوند. تصویر شامل `schema_version`، `province_id`، `city_id`، `gender`، `age_bucket` و `custom_attributes` است. ویژگی‌ها فقط از اشتراک کلیدهای مجاز درخواست با رجیستری فعال و قابل فیلتر انتخاب و با نوع واقعی JSON ذخیره می‌شوند. مقدار غایب omit می‌شود. جغرافیا و گروه سن نامعلوم `null` هستند. گروه‌های پیشنهادی برای `age_bucket` عبارت‌اند از `0-17`، `18-24`، `25-34`، `35-44`، `45-54`، `55-64` و `65+`. این طرح گروه‌بندی در `CRM-ASM-02` نیازمند تایید است.
+**نتیجه.** ترتیب `contact_id ASC` تحت نمای ثابت PostgreSQL است. هر رکورد `contact_id`، `phone_e164`، `telecom_blacklisted` و `profile_snapshot` تثبیت‌شده دارد. در mode هشدار، `telecom_blacklisted=true` مخاطب مشمول هشدار را برای CMP مشخص می‌کند. در mode حذف، چنین مخاطبی به مجموعهٔ گیرندگان وارد نمی‌شود. مقدار `known_blacklisted_count` در خلاصهٔ داخلی، پیش از اعمال mode و پس از حذف opt-out محاسبه می‌شود. `snapshot_recipient_count` شمار گیرندگان تحویلی پس از اعمال mode است. برای رندر همان تماس، دادهٔ مجاز نام‌ها و ویژگی‌های درج‌شونده در الگو نیز از همان نما با دسترسی محدود به CMP داده می‌شود و بخشی از profile snapshot تحلیلی نیست. صف و ثبت مالی در این رابط ایجاد نمی‌شوند. تصویر شامل `schema_version`، `province_id`، `city_id`، `gender`، `age_bucket` و `custom_attributes` است. ویژگی‌ها فقط از اشتراک کلیدهای مجاز درخواست با رجیستری فعال و قابل فیلتر انتخاب و با نوع واقعی JSON ذخیره می‌شوند. مقدار غایب omit می‌شود. جغرافیا و گروه سن نامعلوم `null` هستند. گروه‌های پیشنهادی برای `age_bucket` عبارت‌اند از `0-17`، `18-24`، `25-34`، `35-44`، `45-54`، `55-64` و `65+`. این طرح گروه‌بندی در `CRM-ASM-02` نیازمند تایید است.
 
 ```json
 {
   "contact_id": "0193a7b0-1000-7000-8000-000000000002",
   "phone_e164": "+989120001234",
+  "telecom_blacklisted": false,
   "profile_snapshot": {
     "schema_version": 1,
     "province_id": 8,
@@ -377,6 +402,12 @@ Feature: Freeze an audience for a campaign revision
     When CMP checks current marketing suppression before using the frozen recipient
     Then the frozen audit representation remains readable and the contact is suppressed for marketing
     And OTP remains unaffected
+
+  Scenario: AC-CRM-034 - Edge/Concurrency pinned blacklist policy
+    Given a matching contact is blacklisted and has not opted out at snapshot_at
+    When CMP materializes a revision with the warn-and-include policy
+    Then the contact is included with telecom_blacklisted true and is counted in known_blacklisted_count
+    And a separate revision evaluated on the same data with the exclusion policy omits the contact while retaining the same known_blacklisted_count
 ```
 
 
@@ -887,8 +918,8 @@ SELECT c.contact_id
 FROM contacts AS c
 WHERE c.deleted_at IS NULL
   AND c.gender = $1::contact_gender
-  AND jsonb_typeof(c.custom_attributes -> $3::text) = 'string'
-  AND c.custom_attributes @> $2::jsonb;
+  AND c.custom_attributes @> $2::jsonb
+  AND COALESCE(jsonb_typeof(c.custom_attributes -> $3::text) = 'string', false);
 ```
 
 ```sql
@@ -904,7 +935,7 @@ WHERE c.deleted_at IS NULL
   );
 ```
 
-برای DATE، قبل از مقایسه مقدار متنی تحت CASE با الگوی چهار رقم سال و دو رقم ماه و روز و با اعتبارسنجی `pg_input_is_valid(raw, 'date')` در نسخهٔ هدف PostgreSQL کنترل می‌شود. SQL در خود predicate مقدار خراب را به NULL نگاشت می‌کند. پشتیبانی soft error برای نوع `date` باید در آزمون PostgreSQL 16 با `2025-02-30` کنترل شود. در صورت نبود این قابلیت، guard از مقایسهٔ روز با حداکثر روز ماه و محاسبهٔ leap Gregorian در CASE استفاده می‌کند. خروجی canonical به cast ناامن وابسته نیست. [بررسی اعتبار نوع داده در PostgreSQL 16](https://www.postgresql.org/docs/16/functions-info.html#FUNCTIONS-INFO-VALIDITY)
+برای DATE، ابتدا نوع `string` در JSONB و سپس شکل `^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$` و سال غیرصفر بررسی می‌شود. در شاخهٔ بعدی CASE، `pg_input_is_valid(raw, 'date')` معتبر بودن روز تقویمی را کنترل می‌کند. مقدار خراب به `NULL` و نتیجهٔ مقایسهٔ آن به `false` نگاشت می‌شود. پشتیبانی soft error برای نوع `date` باید در آزمون PostgreSQL 16 با `2025-02-30` کنترل شود. در صورت نبود این قابلیت، guard از مقایسهٔ روز با حداکثر روز ماه و محاسبهٔ leap Gregorian در CASE استفاده می‌کند. متن معتبر ISO با `COLLATE "C"` مقایسه می‌شود. [بررسی اعتبار نوع داده در PostgreSQL 16](https://www.postgresql.org/docs/16/functions-info.html#FUNCTIONS-INFO-VALIDITY)
 
 ```sql
 -- Internal tag selector, $1 = canonical slug
@@ -1031,11 +1062,14 @@ sequenceDiagram
     else Trusted provider signal
         adapter->>core: Verified opt-out event and stable identity
     end
-    core->>db: Lock contact and append deduplicated event
-    alt Current consent changes
-        core->>db: Update marketing suppression in same commit
-    else Replay or older event
-        db-->>core: Retain effective consent
+    core->>db: Lock contact and check event identity
+    alt New event
+        core->>db: Append event in the same transaction
+        opt New event wins consent ordering
+            core->>db: Update marketing suppression before commit
+        end
+    else Replayed event
+        db-->>core: Return existing event reference
     end
     db-->>core: Committed consent result
     opt Admin request
@@ -1054,13 +1088,13 @@ sequenceDiagram
 | FR | BR اصلی | مرجع SPEC-03 یا سطح داخلی | خطای مرتبط | AC |
 | --- | --- | --- | --- | --- |
 | `FR-CRM-001` | `BR-CRM-008` تا `BR-CRM-011` | `API-CRM-01`، `API-CRM-02`، `API-CRM-03` | `ERR-CRM-001`، `ERR-CRM-002`، `ERR-CRM-003`، `ERR-SYS-004` | `AC-CRM-001` تا `AC-CRM-003` |
-| `FR-CRM-002` | `BR-CRM-001` تا `BR-CRM-007`، `BR-CRM-009` تا `BR-CRM-011` | `API-CRM-04`، `API-CRM-07` | `ERR-CRM-003`، `ERR-CRM-004`، `ERR-CRM-005`، `ERR-SYS-004`، `ERR-SYS-006` | `AC-CRM-004` تا `AC-CRM-008` |
-| `FR-CRM-003` | `BR-CRM-012` تا `BR-CRM-014` | `API-CRM-05`، `API-CRM-06` و فیلتر داخلی tag | `ERR-CRM-003`، `ERR-CRM-005`، `ERR-SYS-001`، `ERR-AUTH-002` | `AC-CRM-009` تا `AC-CRM-012` |
+| `FR-CRM-002` | `BR-CRM-001` تا `BR-CRM-007`، `BR-CRM-009` تا `BR-CRM-011` | `API-CRM-04`، `API-CRM-07` | `ERR-CRM-003`، `ERR-CRM-004`، `ERR-CRM-005`، `ERR-SYS-002` تا `ERR-SYS-004`، `ERR-SYS-006` | `AC-CRM-004` تا `AC-CRM-008`، `AC-CRM-030` |
+| `FR-CRM-003` | `BR-CRM-012` تا `BR-CRM-014` | `API-CRM-05`، `API-CRM-06` و فیلتر داخلی tag | `ERR-CRM-003`، `ERR-CRM-005`، `ERR-SYS-001`، `ERR-AUTH-001`، `ERR-AUTH-002` | `AC-CRM-009` تا `AC-CRM-012`، `AC-CRM-031` |
 | `FR-CRM-004` | `BR-CRM-003`، `BR-CRM-014` | `CreateTag`، `AttachTags`، `DetachTags`، سطح داخلی | نتیجهٔ دامنه در سرویس داخلی | `AC-CRM-013` تا `AC-CRM-015` |
-| `FR-CRM-005` | `BR-CRM-015` تا `BR-CRM-018` | `API-CRM-08` و `RecordConsentEvent` داخلی | `ERR-CRM-005`، `ERR-AUTH-002`، `ERR-SYS-002` در مسیر HTTP مصوب | `AC-CRM-016` تا `AC-CRM-019` |
+| `FR-CRM-005` | `BR-CRM-015` تا `BR-CRM-018` | `API-CRM-08` و `RecordConsentEvent` داخلی | `ERR-CRM-005`، `ERR-AUTH-002`، `ERR-SYS-002` در مسیر HTTP مصوب | `AC-CRM-016` تا `AC-CRM-019`، `AC-CRM-032`، `AC-CRM-033` |
 | `FR-CRM-006` | `BR-CRM-007`، `BR-CRM-010`، `BR-CRM-019`، `BR-CRM-020`، `BR-CRM-023`، `BR-CRM-024` | `API-CRM-09` | `ERR-CRM-006`، `ERR-SYS-010`، `ERR-AUTH-002` | `AC-CRM-020` تا `AC-CRM-022` |
 | `FR-CRM-007` | `BR-CRM-010`، `BR-CRM-019`، `BR-CRM-021`، `BR-CRM-024` | `API-CRM-10`، `API-CRM-11`، `API-CRM-12` | `ERR-CRM-006`، `ERR-CRM-007`، `ERR-SYS-004` | `AC-CRM-023` تا `AC-CRM-025` |
-| `FR-CRM-008` | `BR-CRM-007`، `BR-CRM-022` تا `BR-CRM-024` | `API-CMP-05` برای پذیرش و سرویس داخلی برای اجرای snapshot | `ERR-CMP-003` در مرز CMP، `ERR-CRM-006` فقط در پیش‌اعتبارسنجی HTTP خود CRM | `AC-CRM-026` تا `AC-CRM-029` |
+| `FR-CRM-008` | `BR-CRM-007`، `BR-CRM-022` تا `BR-CRM-024` | `API-CMP-05` برای پذیرش و سرویس داخلی برای اجرای snapshot | `ERR-CMP-003` در مرز CMP، `ERR-CRM-006` فقط در پیش‌اعتبارسنجی HTTP خود CRM | `AC-CRM-026` تا `AC-CRM-029`، `AC-CRM-034` |
 
 ## 7. فرض‌ها و پرسش‌های باز
 
