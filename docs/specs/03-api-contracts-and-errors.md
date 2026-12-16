@@ -879,6 +879,8 @@
 
 `UtmConfig` شیء بسته با `utm_campaign` و `utm_content` اختیاری است. مقادیر، slug سطح کمپین از رجیستری مجاز و با الگوی `^[A-Za-z0-9._-]{1,80}$` هستند. `utm_source=sms` و `utm_medium=campaign` فقط در سرور تنظیم می‌شوند. مقصد HTTPS تا ۲۰۴۸ بایت با host/path و query مجاز سازمان بررسی می‌شود. PII، شناسهٔ فردی و مقصد ورودی از Edge ممنوع است. `message_template` UTF-8 غیرخالی تا ۴۰۹۶ بایت، فقط placeholder پایه یا custom فعال تأییدشده با fallback و در صورت داشتن لینک یک `{{short_link}}` دارد. `opt_out_suffix` از سیاست خط معتبر و به‌عنوان بخش آخر متن نهایی اعمال می‌شود. تغییر الگو پیش از release، برآورد و مجوز قبلی را نامعتبر می‌کند.
 
+`attach_opaque_click_token` بولی اختیاری سطح کمپین برای `API-OQ-01` است. پیش‌فرض POST برابر `false` و حذف آن در PATCH به معنی حفظ مقدار فعلی است. پاسخ‌های `Campaign` می‌توانند این فیلد را حذف کنند اگر مقدار مؤثر `false` باشد. برای `true`، مقصد باید HTTPS، دارای پیوند و عضو allowlist داخلی First-Party Matomo باشد. مقصد ثالث یا خارج allowlist با `422 ERR-CMP-001` و `errors[].field=/attach_opaque_click_token` رد می‌شود. در استقرار قبل از `CHORE-SPEC-SYNC`، درخواست `true` با همان `422 ERR-CMP-001` و علت آماده‌نبودن قابلیت رد می‌شود. پس از تشکیل snapshot و قبل از release، تغییر مقصد یا flag به بازآماده‌سازی revision نیاز دارد.
+
 #### `POST /api/v1/sms/preview-encoding`
 
 `API-SMS-01` · مرجع `campaign_recipients.rendered_text_length/encoding/part_count` · `DM-003`
@@ -944,6 +946,7 @@ preview با نمایندهٔ ASCII هم‌طول برای پیوند محاسب
 | `message_template` | string | Y | قرارداد الگو، حداکثر ۴۰۹۶ بایت |
 | `landing_url` | uri or null | C | هم‌حضوری با {{short_link}}، HTTPS مجاز |
 | `utm_config` | UtmConfig | N | شیء بسته، فقط برای پیونددار |
+| `attach_opaque_click_token` | boolean | N | پیش‌فرض false، true فقط برای مقصد مجاز طبق `API-OQ-01` |
 | `provider_id, line_id` | uuidv7 or null | N | هر دو پر یا هر دو تهی، حساب و خط PROMOTIONAL فعال در شروع |
 | `quiet_start_local, quiet_end_local` | string/time | N | ساعت محلی متفاوت، پیش‌فرض 22:00:00 و 08:00:00 |
 | `budget_cap_irr` | int64 | Y | >= 0 |
@@ -1159,6 +1162,7 @@ Core پسوند و نوع خط را از پیکربندی تعیین می‌کن
 | `message_template` | string | N | قرارداد الگو، حداکثر ۴۰۹۶ بایت |
 | `landing_url` | uri or null | N | هم‌حضوری با {{short_link}}، HTTPS مجاز |
 | `utm_config` | UtmConfig | N | شیء بسته، فقط برای پیونددار |
+| `attach_opaque_click_token` | boolean | N | حذف یعنی حفظ مقدار فعلی، true فقط برای مقصد مؤثر مجاز طبق `API-OQ-01` |
 | `provider_id, line_id` | uuidv7 or null | N | هر دو پر یا هر دو تهی، حساب و خط PROMOTIONAL فعال در شروع |
 | `quiet_start_local, quiet_end_local` | string/time | N | ساعت محلی متفاوت، پیش‌فرض 22:00:00 و 08:00:00 |
 | `budget_cap_irr` | int64 | N | >= 0 |
@@ -2261,7 +2265,7 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 ### E. تغییرمسیر عمومی و تحلیل انتساب
 
-در پاسخ `302`، URL از مقصد از پیش تأییدشده و چهار کلید UTM سطح کمپین تشکیل می‌شود. query ورودی Edge به مقصد منتقل نمی‌شود. `Referrer-Policy: no-referrer` مطابق `SPEC-01` و `BR-LNK-201/202` از نشت مسیر و کد گیرنده جلوگیری می‌کند. هیچ شماره، شناسهٔ داخلی، کد گیرنده، توکن داخلی یا پارامتر فردی در `Location` یا payload Matomo/GA4 قرار نمی‌گیرد. درخواست `sms_cid` و `strict-origin-when-cross-origin` در `API-OQ-01` برای تصمیم سرپرست ثبت شده است. این دو مقدار در قرارداد قابل استقرار MVP فعال نیستند. [سیاست Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
+در پاسخ `302`، پیش‌فرض اجباری MVP، مقصد از پیش تأییدشده، `utm_source=sms`، `utm_medium=campaign` و `utm_campaign/utm_content` اختیاری و فاقد PII سطح کمپین است. query ورودی Edge به مقصد منتقل نمی‌شود. `Referrer-Policy: no-referrer` در همهٔ حالت‌ها برقرار است. تنها در صورت `attach_opaque_click_token=true` و allowlist فعال مقصد داخلی First-Party با Self-Hosted Matomo، `Location` می‌تواند `sms_cid=<opaque_click_token>` را با توکن تصادفی غیرترتیبی، غیرقابل معکوس و نگاشت‌شده فقط در دفتر دست‌اول اضافه کند. شماره، نام، ایمیل، `contact_id` خام و کد گیرنده از URL، UTM و payload تحلیلی حذف می‌شوند. `sms_cid` فقط به landing اول‌شخص مجاز می‌رسد و به Matomo/GA4 ارسال نمی‌شود. [سیاست Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
 
 `AnalyticsSummary` و `AnalyticsBreakdown` بر اساس دفتر دست‌اول و تصویر ثابت همان کمپین‌اند. `delivered_count` گیرندگان متمایز با `dlr_status=DELIVERED` است. `dlr_reconciliation_pending_count` گیرندگان پذیرفته‌شدهٔ بدون نتیجهٔ نهایی‌اند. `raw_clicks` همهٔ رخدادهای معتبر ثبت‌شده، `verified_human_clicks` شمار بدون suspected bot و `unique_human_clickers` شمار contact متمایز در کلیک انسانی‌اند. `human_ctr_pct` برابر `100 × unique_human_clickers / delivered_count` با دو رقم اعشار و در مخرج صفر null است. در دورهٔ تأخیر DLR این نسبت می‌تواند از صد عبور کند. `cost_per_human_click_irr` برابر گرد کردن نیم‌به‌بالا از هزینهٔ خالص قطعی کمپین تقسیم بر `verified_human_clicks` و در مخرج صفر یا نبود هزینهٔ قطعی null است. Matomo منبع وب پس از تغییرمسیر است. دادهٔ دست‌اول، پاسخ resolve و منبع CTR به موفقیت Matomo وابسته نیستند.
 
@@ -3201,7 +3205,7 @@ URI نوع خطا URN ثابت است. برای روش نامجاز روی مس�
 
 | ID | موضوع |
 | --- | --- |
-| `API-OQ-01` | درخواست `sms_cid` در `Location` و `strict-origin-when-cross-origin` با no-referrer و عدم خروج توکن گیرنده در `SPEC-01`، `SPEC-02` و `ADR-005` تعارض دارد. قرارداد MVP همان سیاست مصوب را اجرا می‌کند. الگوی جدید به تصمیم سرپرست دربارهٔ قلمرو تحلیل مقصد، افشای شناسه و رفتار same-origin نیاز دارد. |
+| `API-OQ-01` | **Closed (Supervisor Ruling — Applied in `SPEC-04D`)**. `Referrer-Policy: no-referrer` و UTM سطح کمپین فاقد PII پیش‌فرض اجباری MVP هستند. `attach_opaque_click_token` به‌صورت اختیاری با پیش‌فرض `false` تعریف شده است. `true` فقط روی دامنهٔ داخلی First-Party در allowlist Self-Hosted Matomo مجاز است و `sms_cid` توکن غیرترتیبی و غیرقابل معکوس با نگاشت داخلی است. مقصد دیگر `422 ERR-CMP-001` می‌گیرد. PII خام وارد URL، UTM یا رویداد Matomo/GA4 نمی‌شود. فعال‌سازی این گزینه به همگام‌سازی ذخیره و projection زیر `CHORE-SPEC-SYNC` وابسته است. [SPEC-04D](04-module-shortlink-analytics-spec.md) |
 | `API-OQ-02` | fixture هر حساب، پروفایل امضای بومی، allowlist IP و نگاشت وضعیت DLR باید روی حساب واقعی تایید شوند. fallback تطبیق، poller مصوب است. |
 | `API-OQ-03` | حق استثنای سقف بودجه، معیار تازگی مانده و سیاست قطعی رفتار با blacklist به تایید مالک عملیات نیاز دارند. رابط launch تا تصویب استثنا، سقف مؤثر و مانده را enforce می‌کند. |
 | `API-ASM-01` | [ASSUMPTION - Pending Supervisor Confirmation] سهمیه‌های HTTP پیشنهادی، تلورانس امضای DLR و بازنمایی امن receipt کلید یک‌بارصدور در `60 s` به آزمون بار و امنیت نیاز دارند. پیش‌فرض‌های مصوب OTP قابل تنظیم باقی می‌مانند. |
