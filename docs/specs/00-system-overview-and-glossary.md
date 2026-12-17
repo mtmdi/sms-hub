@@ -9,6 +9,15 @@
 | Status | `Draft` |
 | دامنهٔ انتشار | `MVP Phase 1` |
 | مدل بهره‌برداری | سامانهٔ داخلی تک‌مستاجری برای یک سازمان، با ارسال پیامک به شماره‌های همراه ایران و دامنهٔ عمومی برای پیوندهای کمپین |
+| توپولوژی محیط و زیرساخت | سه‌لایه: (۱) ایستگاه نگارش مستندات و Git در macOS (`/Users/ahmad/Desktop/work/sms-hub`، جایگزین مسیر بازنشستهٔ `/Users/ahmad/Desktop/work/crm`)، (۲) میزبان اجرای برنامه `SMS-hub` (`192.168.1.28`) صرفاً برای سرویس‌های کانتینری برنامه و پشتیبانی غیرپایگاه‌داده‌ای، (۳) میزبان مشترک تک‌نمونه‌ای `postgress` (`192.168.1.27`) دارای پایگاه‌های منطقی `smshub_dev` و `smshub_prod` با جداسازی در سطح پایگاه/نقش و صفر تغییر در پیکربندی سراسری کلاستر |
+
+### قیود محیطی و توپولوژی استقرار سه‌لایه (`CHORE-INFRA-TOPOLOGY-SYNC`)
+
+| لایه / میزبان | نقش انحصاری | قیود مرزی و غیرمداخله‌ای |
+| --- | --- | --- |
+| ایستگاه نگارش مستندات (`macOS`) | `/Users/ahmad/Desktop/work/sms-hub` (جایگزین `/Users/ahmad/Desktop/work/crm`) | مرجع انحصاری نگهداری `docs/specs/*`، `docs/adrs/*`، `AGENTS.md`، `docs/PROGRESS-LOG.md`، `.agents/skills/*` و عملیات Git/PR بر بستر SSH. هیچ کانتینر پایگاه دادهٔ محلی در آن اجرا نمی‌شود. |
+| میزبان اجرای برنامه (`SMS-hub`, `192.168.1.28`) | اجرای کانتینرهای برنامه (`api`، `redirector`، `worker-otp`، `worker-bulk`، `worker-analytics`، `ocr-worker` ایزوله، `web`) و سرویس‌های پشتیبان غیر-DB (`RabbitMQ`، `redis-otp`، `redis-edge`، `MinIO`، `Matomo`) | صرفاً میزبان اجرای برنامه است؛ نگارش مستندات روی این میزبان انجام نمی‌شود و هیچ کانتینر محلی `PostgreSQL` روی آن اجرا نمی‌شود. |
+| میزبان مشترک پایگاه داده (`postgress`, `192.168.1.27`) | نمونهٔ واحد و موجود `PostgreSQL 16` که علاوه بر سایر برنامه‌های سازمانی، دو پایگاه منطقی `smshub_dev` و `smshub_prod` را میزبانی می‌کند | صفر جداسازی سخت کلاستر/نمونه یا پورت `5433`، صفر تغییر در `postgresql.conf`/`pg_hba.conf`/فایروال میزبان. جداسازی با نقش‌های `smshub_*_app`، `smshub_*_migrator`، `smshub_*_edge_ro`، محدودیت اتصال/زمان و بدون کپی PII تولید به توسعه اعمال می‌شود. |
 
 ### فرض‌های پایهٔ ظرفیت و بهره‌برداری
 
@@ -97,6 +106,9 @@
 | `First-Party Click Ledger` | دفتر ثبت کلیک دست‌اول | مرجع داخلی رویدادهای مسیر تغییرمسیر و نتیجهٔ طبقه‌بندی آن‌ها که انتساب پروفایل و شاخص‌های کلیک پیامک از آن استخراج می‌شود. | `Web Analytics`, `GA4 Events` |
 | `Click-to-Profile Attribution` | انتساب کلیک به پروفایل | پیوند داخلی کلیک پالایش‌شده به `campaign_recipient_id` و `contact_id` با استفاده از نگاشت پیوند و دادهٔ تصویر ثابت. انتساب به گیرندهٔ ثبت‌شده است، حتی اگر پیوند بازفرستاده شده باشد. | `Identity Verification`, `Conversion Attribution` |
 | `OCR Staging Batch` | دستهٔ موقت ورود تصویر | واحد بازبینی شامل تصاویر مبدأ، ردیف‌های استخراج‌شده، امتیاز اطمینان هر فیلد و نتیجهٔ اعتبارسنجی و تشخیص تکرار، برای تصمیم‌گیری پیش از ثبت در پروفایل اصلی. | `Contact Import Commit`, `Contact` |
+| `Docs Authoring Workspace` | محیط نگارش مستندات | ایستگاه کاری macOS در مسیر `/Users/ahmad/Desktop/work/sms-hub` (جایگزین `/Users/ahmad/Desktop/work/crm`) برای نگهداری مشخصات، ADRها، قوانین پروژه و همگام‌سازی Git/PR. | `SMS-hub Docs`, `Legacy CRM Path` |
+| `Application Execution Host (SMS-hub)` | میزبان اجرای برنامه | میزبان لینوکسی با نام SSH `SMS-hub` (`192.168.1.28`) صرفاً برای اجرای باینری‌های Go، `ocr-worker` پایتون، رابط وب React و سرویس‌های غیر-DB (`RabbitMQ`، `Redis`، `MinIO`، `Matomo`) بدون کانتینر محلی PostgreSQL. | `Docs Authoring Host`, `Local DB Host` |
+| `Shared Database Host (postgress)` | میزبان مشترک پایگاه داده | میزبان موجود با نام SSH `postgress` (`192.168.1.27`) دارای یک نمونهٔ واحد `PostgreSQL 16` که در کنار سایر برنامه‌های سازمانی، دو پایگاه منطقی `smshub_dev` و `smshub_prod` را با جداسازی نقش‌ها و بدون تغییر پیکربندی سرور میزبانی می‌کند. | `Dedicated PG Cluster`, `Secondary PG Port 5433` |
 
 ## ۶. قیود ثابت معماری
 
