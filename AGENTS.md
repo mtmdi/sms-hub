@@ -45,3 +45,10 @@ Before designing, writing specs, reviewing architecture, or writing code, load t
 - **Local hooks** live in `.githooks/`. Activate them in each checkout with `git config core.hooksPath .githooks`.
 - **Forbidden Git operations** include force-pushing, `git reset --hard`, `git clean -f/-fd`, bypassing hooks with `--no-verify`, and direct commits or pushes to `main` after the authorized bootstrap. The bootstrap flags `ALLOW_MAIN_COMMIT=1` and `ALLOW_MAIN_PUSH=1` apply only to that initial operation.
 - **Staging and history** require explicit project paths, inspection of the staged diff, and atomic Conventional Commits with traceability references. Exclude secrets, real PII, database dumps, and raw OCR images.
+
+### GitHub CLI (`gh`) SSH Pull Request Workflow
+
+- Confirm the active GitHub account and SSH Git protocol with `gh auth status`. Push the scoped branch with `git push -u origin <branch>` and submit it with `gh pr create --base main --head <branch>`.
+- Execution agents must leave each PR open for Gemini Supervisor review until Gemini explicitly grants `APPROVED FOR MERGE`. Never pass `--admin` or `--force`.
+- After approval, merge with `gh pr merge <PR_NUMBER> --merge --delete-branch`. Verify the PR state is `MERGED` and sync local `main` only with `git checkout main && git pull --ff-only origin main && git fetch --prune origin`.
+- If the merged local branch remains, verify its tip is an ancestor of `main` and remove it with `git branch -d <branch>`.
