@@ -1,12 +1,14 @@
 DOCKER ?= docker
 COMPOSE = $(DOCKER) compose
-RUNTIME = postgres rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
+PSQL ?= psql
+PYTHON ?= python3
+RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
-.PHONY: infra-up infra-down migrate-up migrate-down seed verify-phase1a
+.PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a
 
 infra-up:
-	@test -f .env && ! grep -q 'CHANGE_ME_LOCAL_DEV_ONLY' .env || { \
-		printf '%s\n' 'Set unique local values in .env using .env.example before startup.' >&2; exit 1; }
+	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
+		printf '%s\n' 'Set unique values in .env using .env.example before startup.' >&2; exit 1; }
 	$(COMPOSE) build minio
 	$(COMPOSE) up -d --wait $(RUNTIME)
 	$(COMPOSE) up -d dmz-network-init sms-egress-network-init
@@ -15,20 +17,50 @@ infra-up:
 infra-down:
 	$(COMPOSE) down
 
-migrate-up:
-	$(COMPOSE) exec -T postgres sh -ec 'for migration in /workspace/db/migrations/*.up.sql; do \
-		psql -X -v ON_ERROR_STOP=1 -1 -U smshub_admin -d smshub -f "$$migration"; \
-	done'
+check-dev-db-guard:
+	@set -eu; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	"$(PYTHON)" -c 'import os; from urllib.parse import urlparse; \
+	bad = [n for n, v in (("SMSHUB_ENV", os.environ.get("SMSHUB_ENV", "")), ("PGDATABASE", os.environ.get("PGDATABASE", "")), ("SMSHUB_DB_MIGRATOR_URL", os.environ.get("SMSHUB_DB_MIGRATOR_URL", "")), ("SMSHUB_DB_APP_URL", os.environ.get("SMSHUB_DB_APP_URL", "")), ("SMSHUB_DB_EDGE_RO_URL", os.environ.get("SMSHUB_DB_EDGE_RO_URL", ""))) if "smshub_prod" in v.lower()]; \
+	bad and (_ for _ in ()).throw(SystemExit(f"GUARD FAIL: {bad[0]} references forbidden smshub_prod target")); \
+	env = os.environ.get("SMSHUB_ENV", ""); \
+	env.lower() in ("prod", "production") and (_ for _ in ()).throw(SystemExit(f"GUARD FAIL: SMSHUB_ENV={env} is forbidden")); \
+	pgdb = os.environ.get("PGDATABASE", ""); \
+	pgdb != "smshub_dev" and (_ for _ in ()).throw(SystemExit(f"GUARD FAIL: PGDATABASE must be literally smshub_dev, got {pgdb!r}")); \
+	murl = os.environ.get("SMSHUB_DB_MIGRATOR_URL", ""); \
+	not murl and (_ for _ in ()).throw(SystemExit("GUARD FAIL: SMSHUB_DB_MIGRATOR_URL is required")); \
+	bad_dsn = [(n, urlparse(d).path.lstrip("/")) for n, d in (("SMSHUB_DB_MIGRATOR_URL", murl), ("SMSHUB_DB_APP_URL", os.environ.get("SMSHUB_DB_APP_URL", "")), ("SMSHUB_DB_EDGE_RO_URL", os.environ.get("SMSHUB_DB_EDGE_RO_URL", ""))) if d and urlparse(d).path.lstrip("/") != "smshub_dev"]; \
+	bad_dsn and (_ for _ in ()).throw(SystemExit(f"GUARD FAIL: {bad_dsn[0][0]} database must be literally smshub_dev, got {bad_dsn[0][1]!r}")); \
+	print("PASS dev-db-guard: target strictly verified as smshub_dev")'
 
-migrate-down:
-	$(COMPOSE) exec -T postgres sh -ec 'for migration in $$(printf "%s\n" /workspace/db/migrations/*.down.sql | sort -r); do \
-		psql -X -v ON_ERROR_STOP=1 -1 -U smshub_admin -d smshub -f "$$migration"; \
-	done'
+migrate-up: check-dev-db-guard
+	@set -eu; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	edge_ro="$${SMSHUB_DB_EDGE_RO_USER:-smshub_dev_edge_ro}"; \
+	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
+	for migration in db/migrations/*.up.sql; do \
+		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 \
+			-v edge_ro_role="$$edge_ro" \
+			-v app_role="$$app_role" \
+			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+	done
 
-seed:
-	$(COMPOSE) exec -T postgres sh -ec 'for seed in /workspace/db/seeds/*.sql; do \
-		psql -X -v ON_ERROR_STOP=1 -1 -U smshub_admin -d smshub -f "$$seed"; \
-	done'
+migrate-down: check-dev-db-guard
+	@set -eu; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	for migration in $$(printf "%s\n" db/migrations/*.down.sql | sort -r); do \
+		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+	done
+
+seed: check-dev-db-guard
+	@set -eu; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
+	for seed in db/seeds/*.sql; do \
+		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 \
+			-v app_role="$$app_role" \
+			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$seed"; \
+	done
 
 verify-phase1a:
-	DOCKER="$(DOCKER)" ./scripts/verify-phase1a.sh
+	DOCKER="$(DOCKER)" PSQL="$(PSQL)" PYTHON="$(PYTHON)" ./scripts/verify-phase1a.sh
