@@ -1,3 +1,5 @@
+# Application execution stack for SSH host SMS-hub (192.168.1.28).
+# PostgreSQL 16 (smshub_dev / smshub_prod) is hosted externally on shared single-instance SSH host postgress (192.168.1.27).
 x-service-env: &service-env
   TZ: Asia/Tehran
 
@@ -15,28 +17,6 @@ x-rabbitmq: &rabbitmq
     retries: 18
 
 services:
-  postgres:
-    image: postgres:16-bookworm
-    restart: unless-stopped
-    command: ["postgres", "-c", "timezone=UTC", "-c", "archive_timeout=60s"]
-    environment:
-      <<: *service-env
-      POSTGRES_DB: smshub
-      POSTGRES_USER: smshub_admin
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in .env}
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
-      - ./db:/workspace/db:ro
-    networks: [core_internal]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-      interval: 5s
-      timeout: 5s
-      retries: 18
-
   rabbitmq-definitions:
     image: python:3.12-alpine
     network_mode: none
@@ -253,7 +233,6 @@ networks:
     internal: true
 
 volumes:
-  postgres_data:
   rabbitmq_data:
   rabbitmq_otp_data:
   rabbitmq_core_definitions:
