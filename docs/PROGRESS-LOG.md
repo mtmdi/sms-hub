@@ -1,0 +1,110 @@
+# Progress Log (Append-Only Session Handoff Ledger)
+
+Read this file first to recover the current `sms-hub` project state in a new session. Start with the latest cycle, then read the linked specifications, decisions, and pull requests.
+
+## Mandatory Rules
+
+1. **Append-only.** Append one chronological entry at the bottom at the end of every work cycle.
+2. **Immutability and corrections.** Preserve past entries. Correct factual errors only. Mark each correction with `[CORRECTION <YYYY-MM-DD>]`, cite the evidence, and preserve the original historical context.
+3. **Strict traceability.** Trace every fact to a verified Git commit SHA, Git tag, GitHub PR number, repository file path, or recorded command output. Record observed states and distinguish proposed or pending work from completed work.
+4. **English only.** Write every section and future entry in English.
+
+## Entry Template
+
+```markdown
+## Cycle <NNN> — <YYYY-MM-DD> | <Task ID> (<Short Title>)
+
+- **Branch / PR / Merge SHA / Tag** <branch, PR number or pending state, verified commit SHAs, tag if present>
+- **Artifacts Created or Modified** <exact repo-relative paths>
+- **Verified Checks & Command Outputs** <commands, exit status, and relevant counts or results>
+- **Key Decisions & Locked State** <specification or ADR section references and verified state>
+- **Next Active Step & Open Blockers** <pending action, approval, or unresolved dependency>
+```
+
+## Cycle 001 — 2026-12-15 | INIT (Initial remote commit)
+
+- **Branch / PR / Merge SHA / Tag** `main` root commit `d3ca9f3da793ea3bc272d088c9d2cf1c03aac94270c18738c1e918c6335a9431`.
+- **Artifacts Created or Modified** [README.md](../README.md).
+- **Verified Checks & Command Outputs** `git ls-tree -r --name-only d3ca9f3` exited 0 and listed one file, `README.md`. The commit is the oldest entry in the first-parent history of `origin/main`.
+- **Key Decisions & Locked State** The remote repository history starts with the README.
+- **Next Active Step & Open Blockers** The bootstrap appears in cycle 002.
+
+## Cycle 002 — 2026-12-15 | CHORE-GIT-01 (Repository and specification baseline)
+
+- **Branch / PR / Merge SHA / Tag** `main` commits `424e23f9aae2da32e5a85df4bd6aac1027ee1006e7c7c583868a52d3615d509b`, `f4ef3032c17d66a38cb95cbd60b3f6cfb587e24abebccb8775a775693818a018`, and `af2fd6b1941ece79c2b7c0cee891d500d7cc91bb860ed8f8ece033dc2c44181a`. Annotated tag `v0.1.0-spec.baseline` points to the third commit.
+- **Artifacts Created or Modified** [AGENTS.md](../AGENTS.md), [Git hooks](../.githooks/), [project skills](../.agents/skills/), [.gitignore](../.gitignore), [.gitattributes](../.gitattributes), [SPEC-00](specs/00-system-overview-and-glossary.md), [SPEC-01](specs/01-hld-architecture-and-adrs.md), [SPEC-02](specs/02-data-model-and-lifecycles.md), [SPEC-03](specs/03-api-contracts-and-errors.md), and [ADR-001 through ADR-007](adrs/).
+- **Verified Checks & Command Outputs** `git tag -n1` listed one baseline tag. `git rev-parse --verify v0.1.0-spec.baseline^{commit}` returned the third commit. `git merge-base --is-ancestor v0.1.0-spec.baseline origin/main` exited 0. `git ls-remote --tags origin` showed the same tag and peeled commit.
+- **Key Decisions & Locked State** The tag records the Git governance bootstrap, the overview, architecture, data model, API contracts, and the seven ADRs. The ADR index is in SPEC-01.
+- **Next Active Step & Open Blockers** The first module specification appears in cycle 003.
+
+## Cycle 003 — 2026-12-15 | SPEC-04A (CRM and segmentation)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-04a-crm-segmentation` merged into `main` at `1627e225f7c2b57d6e9ef1a3e379658149b1f0434d3a73e94d89b2238de2dc73`. The Git merge subject records the branch merge.
+- **Artifacts Created or Modified** [SPEC-04A](specs/04-module-crm-segmentation-spec.md).
+- **Verified Checks & Command Outputs** `git log --merges --oneline origin/main` includes the merge. `git show --first-parent --name-only 1627e22` listed the CRM specification.
+- **Key Decisions & Locked State** SPEC-04A defines contact normalization, Filter AST validation, and the audience snapshot handoff.
+- **Next Active Step & Open Blockers** Campaign and cost rules appear in cycle 004.
+
+## Cycle 004 — 2026-12-15 | SPEC-04B (Campaigns and SMS costs)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-04b-campaigns-cost` merged into `main` at `2c00f58a2626c7335269c0ea4d97eb88f6551139388748c6041aaeee0e38bb6c`. The Git merge subject records the branch merge.
+- **Artifacts Created or Modified** [SPEC-04B](specs/04-module-campaigns-cost-spec.md).
+- **Verified Checks & Command Outputs** `git log --merges --oneline origin/main` includes the merge. `git show --first-parent --name-only 2c00f58` listed the campaign specification.
+- **Key Decisions & Locked State** SPEC-04B defines audience freeze, rendered-message part counting, delivery reconciliation, and the append-only cost ledger.
+- **Next Active Step & Open Blockers** The OTP gateway specification appears in cycle 005.
+
+## Cycle 005 — 2026-12-16 | SPEC-04C (Organizational OTP gateway)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-04c-otp-gateway`, [PR #1](https://github.com/mtmdi/sms-hub/pull/1), `MERGED` at `4e3693eac9ac05d7f7bc0508644be92bbc720501f0ee66357adb46f48e63dca5`.
+- **Artifacts Created or Modified** [SPEC-04C](specs/04-module-otp-gateway-spec.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `MERGED`. The merge commit matches the first-parent history of `origin/main`.
+- **Key Decisions & Locked State** SPEC-04C specifies gateway isolation, idempotency, rate limits, and ambiguous provider timeout handling with bounded `local_id` lookup.
+- **Next Active Step & Open Blockers** Short-link attribution appears in cycle 006.
+
+## Cycle 006 — 2026-12-16 | SPEC-04D (Short links and click attribution)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-04d-shortlink-analytics`, [PR #2](https://github.com/mtmdi/sms-hub/pull/2), `MERGED` at `0d729e844961a36ee479fae039d0bea9794c9a6531d90a5e6249e70e58697867`.
+- **Artifacts Created or Modified** [SPEC-04D](specs/04-module-shortlink-analytics-spec.md), [SPEC-03](specs/03-api-contracts-and-errors.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `MERGED`. The merge commit matches `origin/main` history. The SPEC-03 row for `API-OQ-01` records `Closed`.
+- **Key Decisions & Locked State** SPEC-04D defines first-party click attribution and bot filtering. `API-OQ-01` permits the optional click token only for an allowlisted first-party Matomo destination.
+- **Next Active Step & Open Blockers** OCR ingestion appears in cycle 007.
+
+## Cycle 007 — 2026-12-17 | SPEC-04E (On-premises OCR)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-04e-ocr-ingestion`, [PR #3](https://github.com/mtmdi/sms-hub/pull/3), `MERGED` at `798407247efd481a5e833aa491c856d3be93eb9dd42f4aa6a68e2f6efe364165`.
+- **Artifacts Created or Modified** [SPEC-04E](specs/04-module-ocr-ingestion-spec.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `MERGED`. The merge commit matches `origin/main` history.
+- **Key Decisions & Locked State** SPEC-04E sections 2.1–2.3 define the `DBEAVER_GRID_12COL` format, staging and review, and the purge boundary.
+- **Next Active Step & Open Blockers** Nonfunctional requirements appear in cycle 008.
+
+## Cycle 008 — 2026-12-17 | SPEC-05 (Nonfunctional requirements)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-05-nfr-security-compliance`, [PR #4](https://github.com/mtmdi/sms-hub/pull/4), `MERGED` at `e1bd3626d5156dccac1334d7256abed99b2db26a130e02d9ad0dde4f11657192`.
+- **Artifacts Created or Modified** [SPEC-05](specs/05-nfr-scale-security-compliance.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `MERGED`. The merge commit matches `origin/main` history.
+- **Key Decisions & Locked State** SPEC-05 sections 1, 5, and 7 define runtime SLOs, trust boundaries, and telecom and privacy controls.
+- **Next Active Step & Open Blockers** Pre-freeze cross-document synchronization appears in cycle 009.
+
+## Cycle 009 — 2026-12-17 | CHORE-SPEC-SYNC (Pre-freeze contract synchronization)
+
+- **Branch / PR / Merge SHA / Tag** `chore/spec-sync-pre-freeze`, [PR #5](https://github.com/mtmdi/sms-hub/pull/5), `MERGED` at `f5f174ad6c0ebd426369e7e3e8fd75f1cfa1bcb78fc78e55393c4a912ae678b4`.
+- **Artifacts Created or Modified** [AGENTS.md](../AGENTS.md), [ADR-004](adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md), [ADR-006](adrs/ADR-006-onprem-ocr-printed-table-pipeline.md), [ADR-007](adrs/ADR-007-deployment-and-shortlink-edge-topology.md), [SPEC-01](specs/01-hld-architecture-and-adrs.md), [SPEC-02](specs/02-data-model-and-lifecycles.md), and [SPEC-03](specs/03-api-contracts-and-errors.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `MERGED`. `git rev-parse origin/main` returned this merge SHA when the ledger branch was created.
+- **Key Decisions & Locked State** SPEC-02 and SPEC-03 align click-token projection, campaign overrides, and OCR purge. SPEC-03 adds HEIC/HEIF upload and OTP app ETag retrieval. AGENTS.md records the approved GitHub CLI merge workflow.
+- **Next Active Step & Open Blockers** The SPEC-06 review branch appears in cycle 010.
+
+## Cycle 010 — 2026-12-17 | SPEC-06 (Traceability, test plan, and final alignments)
+
+- **Branch / PR / Merge SHA / Tag** `spec/spec-06-traceability-test-plan`, [PR #6](https://github.com/mtmdi/sms-hub/pull/6), `OPEN` and ready for review at head `6cdb1d842eb2c93f77dffe2aae634f38f7ebbcfabf9ebdc256a05fe741face24`. The PR listing returned a null merge commit.
+- **Artifacts Created or Modified** The review branch adds [docs/specs/06-traceability-and-test-plan.md](https://github.com/mtmdi/sms-hub/blob/6cdb1d842eb2c93f77dffe2aae634f38f7ebbcfabf9ebdc256a05fe741face24/docs/specs/06-traceability-and-test-plan.md) and updates [ADR-007](adrs/ADR-007-deployment-and-shortlink-edge-topology.md), [SPEC-01](specs/01-hld-architecture-and-adrs.md), [SPEC-02](specs/02-data-model-and-lifecycles.md), [SPEC-04D](specs/04-module-shortlink-analytics-spec.md), [SPEC-04E](specs/04-module-ocr-ingestion-spec.md), and [SPEC-05](specs/05-nfr-scale-security-compliance.md).
+- **Verified Checks & Command Outputs** `gh pr list --state all` reported `OPEN` and `isDraft=false`. `git diff --name-status origin/main...origin/spec/spec-06-traceability-test-plan` listed six modified files and one new file. `git ls-remote --tags origin` returned only the baseline tag and its peeled target.
+- **Key Decisions & Locked State** Branch commit `7a300b077aefd15ddbc39d9e5fb7e0699c28999f18d4eaf230d023a31a0828c3` contains the token-width, Flow D retention, and `FAILED` OCR purge alignments. The test plan and these alignments are awaiting merge.
+- **Next Active Step & Open Blockers** Supervisor review and approval of PR #6 precede the SPEC-06 merge and the specification-complete release tag.
+
+## Cycle 011 — 2026-12-17 | CHORE-DOC-PROGRESS-LOG (Session handoff ledger)
+
+- **Branch / PR / Merge SHA / Tag** `chore/add-progress-log-ledger` from `origin/main` at `f5f174ad6c0ebd426369e7e3e8fd75f1cfa1bcb78fc78e55393c4a912ae678b4`. PR pending creation at the ledger snapshot. [Find the progress log PR by branch](https://github.com/mtmdi/sms-hub/pulls?q=is%3Apr+head%3Achore%2Fadd-progress-log-ledger).
+- **Artifacts Created or Modified** [docs/PROGRESS-LOG.md](PROGRESS-LOG.md) and [AGENTS.md](../AGENTS.md).
+- **Verified Checks & Command Outputs** Pre-flight `git status --short` was empty. `gh auth status` reported active account `mtmdi` with the SSH Git protocol. `git rev-parse HEAD origin/main` returned the same SHA twice immediately after branch creation. The PR history query returned five merged PRs and one open PR.
+- **Key Decisions & Locked State** AGENTS.md requires reading this ledger at session start and appending an English, evidence-backed entry at the end of each work cycle. The ledger was written before the commits and PR were created.
+- **Next Active Step & Open Blockers** Submit the ledger PR for Supervisor review. The independent specification freeze still awaits the approved merge of [PR #6](https://github.com/mtmdi/sms-hub/pull/6).
