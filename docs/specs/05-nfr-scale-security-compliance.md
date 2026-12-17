@@ -62,7 +62,7 @@
 | `analytics.click` | 32 | 15,000 | 58.59 MiB | spill محدود Edge و ثبت افت |
 | `ocr.extract` | 1 | 300 | 1.17 MiB | حفظ مرجع کار و توقف ingest تازه در فشار پایدار |
 
-`NFR-SCALE-006` — `pgxpool` به‌ازای کاربرد و نقش جداست. بودجهٔ پیشنهادی مجموع تمام replicaها در پایگاه Core شامل OTP `24`، Bulk/DLR `16`، Control/CRM `24`، analytics writer/read `12`، مرز OCR `8` و عملیات/مهاجرت `16` از `max_connections=100` است. process OCR مستقیماً به DB وصل نمی‌شود. پایگاه جداگانهٔ Edge با pool read `16`، publisher `4` و ذخیرهٔ عملیات `4` اندازه‌گیری می‌شود. سهم آزاد lane دیگر به bulk اجاره داده نمی‌شود. افزودن replica نیازمند توزیع مجدد سهم همان نقش و آزمون عدم starvation OTP است.
+`NFR-SCALE-006` — `pgxpool` در کانتینرهای `SMS-hub` (`192.168.1.28`) و `CONNECTION LIMIT` / `statement_timeout` در سطح هر نقش `sms-hub` روی نمونهٔ واحد `postgress` (`192.168.1.27`) به‌صورت مجزا و بدون تغییر `postgresql.conf` سراسری تنظیم می‌شوند. بودجهٔ پیشنهادی کل اتصالات هم‌زمان هر محیط در `postgress` (در مجموع سقف نقش‌های `smshub_<env>_*`) شامل OTP `24`، Bulk/DLR `16`، Control/CRM `24`، analytics writer/read `12`، مرز OCR `8`، عملیات/مهاجرت `8` و خواندن لبه (`smshub_<env>_edge_ro` روی `v_edge_short_links` + ناشر لبه) `16+4` است؛ سقف `smshub_dev_*` سخت‌گیرانه‌تر بسته می‌شود تا آزمون توسعه یا گزارش تحلیلی هرگز ظرفیت `smshub_prod` یا سایر برنامه‌های هم‌میزبان در `postgress` را اشباع نکند. process OCR مستقیماً به `postgress` وصل نمی‌شود. سهم آزاد lane دیگر به bulk اجاره داده نمی‌شود. افزودن replica نیازمند توزیع مجدد سهم همان نقش درون همان سقف مجاز و آزمون عدم starvation OTP است.
 
 ## 3. کارایی و جذب جهش پس از ارسال
 
@@ -92,15 +92,15 @@
 | `analytics.click / analytics.click.dlq` | `P-RETRY` با `event_id` ثابت | `30 min / 2 h` | dedup و retention. فرستادن Matomo با outbox مجزا و بدون replay مبهم |
 | `ocr.extract / ocr.extract.dlq` | `P-RETRY` با همان image/template | `30 min / 2 h` | ACL، موجود بودن عکس، وضعیت غیرنهایی و حفظ revision بازبین |
 
-`NFR-REL-005` — PostgreSQL `16+` روزانه base backup و WAL پیوسته برای PITR دارد. تنظیم اولیهٔ `archive_timeout=60 s`، مانیتور لحظهٔ آخرین WAL verified و کپی رمزگذاری‌شدهٔ جدا از میزبان، خط کش `RPO <= 5 min` برای Core، ledger و consent است. هدف `RTO <= 15 min` برای OTP و Edge، و `RTO <= 30 min` برای Control/Bulk و OCR metadata است. RTO از اعلام outage تا SLI سالم یا probe عملیاتی مجاز سنجیده می‌شود. restore drill فصلی از base و WAL تا نقطهٔ هدف انجام و با آخرین دادهٔ recoverable مقایسه می‌شود. DB لبه در بازیابی می‌تواند از projection معتبر republish شود. Redis از دست‌رفتهٔ OTP از secret envelope آرشیوی بازسازی نمی‌شود. پس از PITR، ارسال با نتیجهٔ بیرونی نامعلوم تا dedup/تطبیق provider fence می‌شود. raw photo و مشتق OCR وارد backup/replica نمی‌شود. بازیابی OCR برای فریم معلقِ از دست رفته مسیر upload مجدد مجاز دارد. [PostgreSQL 16 Continuous Archiving and PITR](https://www.postgresql.org/docs/16/continuous-archiving.html)
+`NFR-REL-005` — بر بستر میزبان اشتراکی `postgress`، پشتیبان‌گیری و بازیابی `sms-hub` بدون تغییر پیکربندی سراسری سرور (`postgresql.conf`) یا اخلال در سایر برنامه‌های هم‌میزبان، با محدودهٔ منطقی انحصاری روی `smshub_prod` (نسخهٔ پشتیبان منطقی روزانهٔ رمزگذاری‌شده روی رسانهٔ جدا از `postgress` و `SMS-hub`، و بهره‌برداری از قابلیت PITR/WAL موجود میزبان در هماهنگی با DBA برای خط‌کش `RPO <= 5 min` در Core، ledger و consent) اجرا می‌شود. هدف `RTO <= 15 min` برای OTP و Edge، و `RTO <= 30 min` برای Control/Bulk و OCR metadata است. RTO از اعلام outage تا SLI سالم یا probe عملیاتی مجاز سنجیده می‌شود. restore drill فصلی روی پایگاه بازیابی مجزا (بدون بازنویسی `smshub_prod` یا سایر پایگاه‌های هم‌میزبان) انجام و با آخرین دادهٔ recoverable مقایسه می‌شود. نگاشت `edge_short_links` / `v_edge_short_links` در بازیابی می‌تواند از projection معتبر republish شود. Redis از دست‌رفتهٔ OTP از secret envelope آرشیوی بازسازی نمی‌شود. پس از بازیابی، ارسال با نتیجهٔ بیرونی نامعلوم تا dedup/تطبیق provider fence می‌شود. raw photo و مشتق OCR وارد backup/replica نمی‌شود. بازیابی OCR برای فریم معلقِ از دست رفته مسیر upload مجدد مجاز دارد. [PostgreSQL 16 Backup and Restore](https://www.postgresql.org/docs/16/backup.html)
 
 `NFR-REL-006` — ایجاد partition ماه UTC دست‌کم `3 months` جلوتر، با job روزانهٔ idempotent و lock محدود توصیه می‌شود. کلید RANGE و unique/FK طبق `SPEC-02` آزموده می‌شوند. detach پس از cutoff، تأیید hold و snapshot archive با checksum، شمار ردیف و نمونهٔ restore است. `RET-LNK=12 months` raw و حاشیهٔ projection `30 d`، `RET-OTP=90 d` جزئیات و TTL تکرارپذیری `24 h`، `RET-DLR=12 months`، `RET-FIN=7 years` با بایگانی سرد پس از `12 months`، `RET-CONSENT>=36 months` هنگام ادامهٔ استفاده از هویت، `RET-OPS=30 d` و `RET-AUDIT=36 months` رعایت می‌شوند. `RET-CAM` تاریخچه تا `12 months` و متن/شماره تا `90 d` از خاتمه یا پایان کار باز، هرکدام دیرتر است. `RET-CRM` و حذف نرم و اختیار پاک‌سازی `90 d` تحت `DM-OQ-02` هستند. `RET-OCR` برای staging و ویرایش خام `90 d` است. تصویر و مشتقات `DBEAVER_GRID_12COL` تابع پاک‌سازی فوری بخش ۷ هستند. ledger یا consent برای اجرای retention با نقش کاربردی دستکاری نمی‌شوند.
 
 ## 5. امنیت، شبکه، IAM و OWASP
 
-`NFR-SEC-001` — DMZ فقط `cmd/redirector` (`GET/HEAD /{short_code}`) و endpoint مصوب DLR را منتشر می‌کند. TLS محیط بیرونی و انتقال داخلی با `TLS 1.3` است. DLR علاوه بر TLS به allowlist IP معتبر و HMAC حساب روی بایت خام با قرارداد timestamp/replay `API-SMS-06` نیاز دارد. provider فاقد این کنترل‌ها فقط از poller خصوصی مصوب استفاده می‌کند. Admin، Core، OTP، datastore، MinIO و Matomo پشت VLAN/Docker network خصوصی و مسیرهای مدیریتی فقط VPN/شبکهٔ مجاز هستند. role Edge فقط `SELECT` روی `v_edge_short_links` با schema عاری از شناسهٔ گیرنده، شماره و PII دارد. آزمون بیرونی باید صفر port کاربردی دیگر یافت کند. [TLS 1.3 / RFC 8446](https://www.rfc-editor.org/rfc/rfc8446)
+`NFR-SEC-001` — DMZ روی میزبان `SMS-hub` (`192.168.1.28`) فقط `cmd/redirector` (`GET/HEAD /{short_code}`) و endpoint مصوب DLR را منتشر می‌کند. TLS محیط بیرونی با `TLS 1.3` است و اتصال کلاینت `pgx/v5` از `SMS-hub` به میزبان مشترک `postgress` (`192.168.1.27`) از پارامتر `SSL/TLS` سازگار با تنظیمات موجود `postgress` استفاده می‌کند (بدون تغییر `pg_hba.conf`، `postgresql.conf` یا فایروال میزبان `postgress`). DLR علاوه بر TLS به allowlist IP معتبر و HMAC حساب روی بایت خام با قرارداد timestamp/replay `API-SMS-06` نیاز دارد. provider فاقد این کنترل‌ها فقط از poller خصوصی مصوب استفاده می‌کند. Admin، Core، OTP، RabbitMQ، Redis، MinIO و Matomo روی شبکهٔ خصوصی `SMS-hub` و مسیرهای مدیریتی فقط VPN/شبکهٔ مجاز هستند. درون `postgress` جداسازی منطقی با پایگاه‌های مجزای `smshub_dev` و `smshub_prod`، نقش‌های جداگانه (`smshub_*_app`، `smshub_*_migrator`، `smshub_*_edge_ro`) و اجرای `REVOKE CONNECT ON DATABASE smshub_prod FROM PUBLIC` و `REVOKE ALL ON SCHEMA public FROM PUBLIC` فقط روی پایگاه‌های `sms-hub` برقرار می‌شود. نقش Edge (`smshub_*_edge_ro`) فقط `SELECT` روی `v_edge_short_links` با schema عاری از شناسهٔ گیرنده، شماره و PII دارد. آزمون بیرونی باید صفر port کاربردی دیگر یافت کند. [TLS 1.3 / RFC 8446](https://www.rfc-editor.org/rfc/rfc8446)
 
-`NFR-SEC-002` — `services/ocr-worker/` سیاست `egress=DENY ALL` به اینترنت و deny-by-default به شبکهٔ داخلی دارد. ACL فقط RabbitMQ `ocr.extract`، MinIO خصوصی، API staging و DNS لازم داخلی با مقصد ثابت را باز می‌کند. مدل از مخزن داخلی در pipeline release و قبل از اجرا وارد و digest بررسی می‌شود. runtime به registry عمومی، SMTP، Cloud OCR و DB master دسترسی ندارد. شمار اتصال موفق از container به اینترنت و تعداد write مستقیم `contacts` هر دو صفر است.
+`NFR-SEC-002` — کانتینر `services/ocr-worker/` روی `SMS-hub` در شبکهٔ `ocr_isolated` با سیاست `egress=DENY ALL` به اینترنت و deny-by-default به شبکهٔ داخلی اجرا می‌شود. ACL فقط RabbitMQ `ocr.extract`، MinIO خصوصی، API staging روی `SMS-hub` و DNS لازم داخلی با مقصد ثابت را باز می‌کند. مدل از مخزن داخلی در pipeline release و قبل از اجرا وارد و digest بررسی می‌شود. runtime به registry عمومی، SMTP، Cloud OCR و میزبان پایگاه دادهٔ `postgress` دسترسی ندارد. شمار اتصال موفق از container به اینترنت، شمار اتصال به `postgress` و تعداد write مستقیم `contacts` هر سه صفر است.
 
 `NFR-SEC-003` — `ADMIN` و `OPERATOR` نام کسب‌وکاری `PLATFORM_ADMIN` و `CRM_OCR_OPERATOR` هستند. `OTP_CLIENT_APP` نمای `ACT-06` با `X-API-Key` و `otp:send` است و عضو role enum انسانی نیست. در جدول `D` رد، `R` خواندن، `RW` خواندن/نوشتن طبق عملیات مصوب و `ACL` کنترل مالکیت/قلمرو اجباری‌اند. اصل deny-by-default روی عملیات، object ID و فیلد است. هیچ grant تازه برای route جدید ایجاد نمی‌شود. وجود scope به‌تنهایی جای ACL را نمی‌گیرد.
 
@@ -126,7 +126,7 @@
 
 افشای PII فقط در پاسخ مجاز خصوصی طبق `SPEC-03` و کلاس `DM-006` انجام می‌شود. در نمای UI، پیش‌فرض شمارهٔ پوشیده است و دیدن یا export از عملیات مجاز و ممیزی‌شده می‌آید. نقش‌های کمپین و تحلیلگر گزارش تجمیعی دریافت می‌کنند و هیچ دسترسی به raw OCR یا PII پروفایل از گزارش ندارند. credentials و template OTP رکوردهای متفاوت‌اند. secret کلید در create/rotate فقط طبق پنجرهٔ امن `60 s` برگشت رسید ممکن است.
 
-`NFR-SEC-004` — برای API key با ۳۲ بایت entropy، ذخیرهٔ `HMAC-SHA-256` با pepper بیرون DB و مقایسهٔ زمان‌ثابت `hmac.Equal` طبق `BR-OTP-002` است. OTP در Redis تنها envelope `AEAD` با TTL حداکثر اعتبار dispatch و secret خارج Redis دارد. تعداد OTP خوانا در DB، broker، log، trace، metric و فایل backup صفر است. تصویر و مشتق MinIO با `SSE-KMS / AES-256` و کلید سازمانی در شبکهٔ خصوصی تا زمان حذف رمزگذاری می‌شوند. داده، WAL و backup مجاز نیز در محل رمز می‌شوند. secret از secret store به فرایند تزریق می‌شود و Git، dump محیط، image layer و job log صفر مقدار secret دارند. چرخش key و revocation اعتبار باید با آزمون replay و ETag اثبات شود.
+`NFR-SEC-004` — برای API key با ۳۲ بایت entropy، ذخیرهٔ `HMAC-SHA-256` با pepper بیرون DB و مقایسهٔ زمان‌ثابت `hmac.Equal` طبق `BR-OTP-002` است. OTP در Redis تنها envelope `AEAD` با TTL حداکثر اعتبار dispatch و secret خارج Redis دارد. تعداد OTP خوانا در DB، broker، log، trace، metric و فایل backup صفر است. تصویر و مشتق MinIO با `SSE-KMS / AES-256` و کلید سازمانی در شبکهٔ خصوصی تا زمان حذف رمزگذاری می‌شوند. داده، WAL و backup مجاز نیز در محل رمز می‌شوند. انتقال PII واقعی از `smshub_prod` به `smshub_dev` مطلقاً ممنوع است و تنها دادهٔ مصنوعی یا ناشناس‌شده در `smshub_dev` به‌کار می‌رود. secret از secret store به فرایندهای `SMS-hub` تزریق می‌شود و Git (نگهداری‌شده روی macOS `/Users/ahmad/Desktop/work/sms-hub`)، dump محیط، image layer و job log صفر مقدار secret دارند. چرخش key و revocation اعتبار باید با آزمون replay و ETag اثبات شود.
 
 `NFR-SEC-005` — همهٔ ده کنترل جدول قبل از release با نمونهٔ منفی و دست‌کم یک شاهد پذیرش آزموده می‌شوند. payload خطا فقط RFC 7807 قراردادی با کد مجاز دارد. SQL از binding نوع‌دار `pgx/v5`، identifier allowlist و بدون string interpolation برای دادهٔ کاربر استفاده می‌کند. CSP پیش‌فرض UI به `default-src 'self'` و `frame-ancestors 'none'` بسته است. CORS فقط origin دقیق کنسول مجاز، `Vary: Origin` و بدون wildcard credential است. `X-Content-Type-Options: nosniff` و `Cache-Control: no-store` روی عکس/PII اعمال می‌شوند. [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/editions/2023/en/0x11-t10/)
 
@@ -209,33 +209,42 @@ flowchart LR
     sms["Allowlisted SMS providers"]
     staff["Staff over private VPN"]
     apps["Internal OTP apps"]
-    subgraph dmz["DMZ - TLS 1.3"]
-        edge["Edge GET and HEAD"]
-        hook["DLR allowlist and HMAC"]
-    end
-    subgraph privatezone["Private service network"]
-        core["Control and CRM API"]
-        otp["Private OTP API"]
-        bulkw["Bulk and non-OTP DLR workers"]
-        otpd["Dedicated OTP DLR inbox"]
-        view["Read-only v_edge_short_links"]
-        tracker["Analytics forwarder"]
-        matomo["Private Matomo"]
-        subgraph ocrzone["OCR - Internet egress denied"]
-            worker["Python OCR worker"]
-            minio["Private MinIO"]
-            stage["Staging API"]
-            ocrq["ocr.extract"]
-            worker --> minio
-            worker --> stage
-            ocrq --> worker
+    subgraph smshub["Application Execution Host: SMS-hub - 192.168.1.28"]
+        subgraph dmz["DMZ - TLS 1.3"]
+            edge["Edge GET and HEAD"]
+            hook["DLR allowlist and HMAC"]
         end
+        subgraph privatezone["Private service network"]
+            core["Control and CRM API"]
+            otp["Private OTP API"]
+            bulkw["Bulk and non-OTP DLR workers"]
+            otpd["Dedicated OTP DLR inbox"]
+            tracker["Analytics forwarder"]
+            matomo["Private Matomo"]
+            subgraph ocrzone["ocr_isolated - egress DENY ALL, no postgress route"]
+                worker["Python OCR worker"]
+                minio["Private MinIO"]
+                stage["Staging API"]
+                ocrq["ocr.extract"]
+                worker --> minio
+                worker --> stage
+                ocrq --> worker
+            end
+        end
+    end
+    subgraph postgress["Shared Single-Instance DB Host: postgress - 192.168.1.27"]
+        pgdb[("Logical DBs: smshub_dev / smshub_prod via smshub_app")]
+        view["Read-only v_edge_short_links via smshub_edge_ro"]
     end
     internet --> edge
     sms --> hook
     staff --> core
     apps --> otp
     edge --> view
+    core --> pgdb
+    otp --> pgdb
+    bulkw --> pgdb
+    otpd --> pgdb
     hook --> bulkw
     hook --> otpd
     core --> ocrq
@@ -249,17 +258,17 @@ flowchart LR
 flowchart LR
     otp["OTP API and worker"] --> otpq["OTP broker: dispatch and DLR"]
     otp --> otpr["redis-otp noeviction"]
-    otp --> otpp["OTP pgxpool"]
+    otp --> otpp["OTP role-bounded pgxpool"]
     bulk["Campaign and DLR"] --> bq["campaign.bulk and dlr.reconcile"]
-    bulk --> bp["Bulk pgxpool"]
-    control["Control and CRM"] --> cp["Control pgxpool"]
+    bulk --> bp["Bulk role-bounded pgxpool"]
+    control["Control and CRM"] --> cp["Control role-bounded pgxpool"]
     edge["Edge resolver"] --> er["redis-edge allkeys-lru"]
-    edge --> ep["Edge read-only pgxpool"]
+    edge --> ep["Edge smshub_edge_ro pgxpool"]
     edge --> emit["Bounded click emitter"]
     emit --> aq["analytics.click"]
     emit --> loss["Capture visibility on overflow"]
     aq --> analytics["Click ledger then Matomo"]
-    analytics --> ap["Analytics pgxpool"]
+    analytics --> ap["Analytics role-bounded pgxpool"]
     ocr["Isolated OCR worker"] --> oq["ocr.extract"]
     ocr --> stage["Staging API and dedicated pool"]
     otpr --> stop["Fail closed for new OTP on uncertainty"]
@@ -286,7 +295,7 @@ flowchart LR
 | `NFR-REL-002` | Chaos انسداد broker non-OTP و Redis؛ انتشار و ردهای مسیر OTP را ثبت کنید. | `SPEC-06` |
 | `NFR-REL-003` | Fault injection پنج شکست، lease probe، مدار باز و AUTH_ERROR terminal | `SPEC-06` |
 | `NFR-REL-004` | Operational drill retry/DLQ هر lane، TTL replay و جلوگیری از ارسال مبهم دوباره | `SPEC-06` |
-| `NFR-REL-005` | restore drill فصلی با وقفۀ نمونه، مقایسه آخرین WAL و زمان probe | `SPEC-06` |
+| `NFR-REL-005` | restore drill فصلی منطقی `smshub_prod` روی پایگاه بازیابی مجزا، مقایسه آخرین تراکنش/WAL و زمان probe (بدون تغییر تنظیمات سراسری `postgress`) | `SPEC-06` |
 | `NFR-REL-006` | SQL audit افق سه ماه، retention cutoff، restore checksum و نقش detach | `Implementation Checkpoint` |
 | `NFR-SEC-001` | اسکن دفاعی port/TLS/ACL و fixture HMAC بدون اعتبار حساب واقعی | `SPEC-06` |
 | `NFR-SEC-002` | آزمون ACL داخل container برای اتصال مقصد fixture و منع write مستقیم ORM/SQL | `SPEC-06` |
@@ -308,6 +317,6 @@ flowchart LR
 | Assumption / Dependency | Review Item |
 | --- | --- |
 | `NFR-ASM-01` | [ASSUMPTION - Pending Supervisor Confirmation] SLOهای availability، p99، حدهای اولیهٔ منابع و رشد سال‌های ۲/۳ از آزمون و دادهٔ محیط هدف تأیید می‌شوند. baselineهای `ASM-01..05` و اهداف موروثی `SPEC-04A..04E` برای پذیرش استفاده می‌شوند. |
-| `NFR-ASM-02` | [ASSUMPTION - Pending Supervisor Confirmation] budgetهای connection، حافظه، OCR decode و آستانه‌های alert محل استقرار باید در drill واقعی اندازه‌گیری شوند. `ADR-001-R1`، `ADR-002-R1` و `ADR-003-R1` معیارهای تغییر مسیر معماری را تعیین می‌کنند. |
-| `NFR-ASM-03` | [ASSUMPTION - Pending Supervisor Confirmation] قواعد `RPO/RTO` و backup/pool نیازمند آزمون زیرساخت و توان WAL archive هستند. کنترل hold و فاصلهٔ بازیابی PII حذف‌شده طبق مالک داده است. |
+| `NFR-ASM-02` | [ASSUMPTION - Pending Supervisor Confirmation] budgetهای connection (`CONNECTION LIMIT` / `pgxpool` در `postgress`)، حافظه، OCR decode و آستانه‌های alert روی `SMS-hub` و `postgress` باید در drill واقعی با رعایت هم‌زیستی سایر برنامه‌های `postgress` اندازه‌گیری شوند. `ADR-001-R1`، `ADR-002-R1` و `ADR-003-R1` معیارهای تغییر مسیر معماری را تعیین می‌کنند. |
+| `NFR-ASM-03` | [ASSUMPTION - Pending Supervisor Confirmation] قواعد `RPO/RTO` و backup منطقی `smshub_prod` نیازمند تأیید زیرساخت و هماهنگی با پیکربندی موجود WAL/PITR میزبان `postgress` (بدون تغییر `postgresql.conf` سراسری) هستند. کنترل hold و فاصلهٔ بازیابی PII حذف‌شده طبق مالک داده است. |
 | `CHORE-SPEC-SYNC` | تطبیق `ADR-007/RET-OCR` با purge فوری، فعال‌سازی MIME `HEIC/HEIF` برای OCR، نگاشت `SEX` و کدهای FORM/CRM، و مدل projected `sms_cid` و negative cache در مراجع باقی‌اند. `INBOUND_KEYWORD` و `RATE_LIMITED` نیاز به همگام‌سازی متن مراجع دارند. فعال‌سازی مسیرهای وابسته طبق guard ماژول انجام می‌شود. |

@@ -28,12 +28,12 @@
 | `SPEC-05` | [05-nfr-scale-security-compliance.md](05-nfr-scale-security-compliance.md) | `Draft` | ظرفیت ۳ساله، `SLO`، پایداری جهش، امنیت شبکه، مشاهده‌پذیری و انطباق مخابراتی (`34` الزام `NFR-*`) |
 | `SPEC-06` | [06-traceability-and-test-plan.md](06-traceability-and-test-plan.md) | `Draft` | ماتریس ردیابی ۱۰۰٪، هرم آزمون ۶لایه، چک‌پوینت‌های میدانی `CP-01..04`، نقشهٔ پیاده‌سازی و چک‌لیست `Spec Freeze` |
 | `ADR-001` | [ADR-001-tech-stack-go-react-python-ocr.md](../adrs/ADR-001-tech-stack-go-react-python-ocr.md) | `Accepted` | پشتهٔ پیاده‌سازی: `Go` (هسته، OTP و Redirector)، `Python` (OCR محلی) و `React/TypeScript` (پنل RTL) |
-| `ADR-002` | [ADR-002-primary-database-and-custom-attributes.md](../adrs/ADR-002-primary-database-and-custom-attributes.md) | `Accepted` | `PostgreSQL 16+`، ستون‌های پایه + `JSONB/GIN` با رجیستری نوع‌دار و پارتیشن‌بندی ماهانهٔ UTC |
+| `ADR-002` | [ADR-002-primary-database-and-custom-attributes.md](../adrs/ADR-002-primary-database-and-custom-attributes.md) | `Accepted` | `PostgreSQL 16+` روی میزبان اشتراکی تک‌نمونه‌ای `postgress` (`smshub_dev` / `smshub_prod` با جداسازی نقش، `JSONB/GIN` و پارتیشن ماهانهٔ UTC) |
 | `ADR-003` | [ADR-003-messaging-broker-and-bulkhead-isolation.md](../adrs/ADR-003-messaging-broker-and-bulkhead-isolation.md) | `Accepted` | `RabbitMQ` با جداسازی کامل OTP/non-OTP و `DLX/DLQ`، و دو `Redis` مجزا (`redis-otp` و `redis-edge`) |
 | `ADR-004` | [ADR-004-iranian-sms-provider-adapter-and-failover.md](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md) | `Accepted` | `SmsProviderPort`، تفکیک `RATE_LIMITED` قطعی از timeout مبهم، استعلام `local_id`، DLR دوگانه و دفتر مالی |
 | `ADR-005` | [ADR-005-click-attribution-and-analytics-stack.md](../adrs/ADR-005-click-attribution-and-analytics-stack.md) | `Accepted` | دفتر دست‌اول `PostgreSQL` به‌عنوان منبع مرجع + `Self-Hosted Matomo` با دادهٔ بدون `PII` |
 | `ADR-006` | [ADR-006-onprem-ocr-printed-table-pipeline.md](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md) | `Accepted` | پایپ‌لاین محلی بدون اینترنت (`egress=DENY ALL`) برای شبکهٔ مانیتور `DBEAVER_GRID_12COL` و بازبینی انسانی |
-| `ADR-007` | [ADR-007-deployment-and-shortlink-edge-topology.md](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری، دو سطح عمومی (`Edge` و `DLR`) و `IMMEDIATE_POST_COMMIT_PURGE` در `COMPLETED/CANCELLED/FAILED` |
+| `ADR-007` | [ADR-007-deployment-and-shortlink-edge-topology.md](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری برنامه در `SMS-hub` متصل به `postgress` مشترک (نگارش مستندات روی macOS)، دو سطح عمومی (`Edge` و `DLR`) و `IMMEDIATE_POST_COMMIT_PURGE` در `COMPLETED/CANCELLED/FAILED` |
 
 ### ۱.۲. شاخص‌های تجمیعی پوشش مشخصات
 
@@ -198,15 +198,15 @@
 | `NFR-SCALE-003` | `SCALE` | سنجش `MEMORY USAGE`/RSS در `redis-otp` (`noeviction`) و `redis-edge` (`allkeys-lru` + `sl:miss`) | `SPEC-06` | `L3-Int-Redis`, `L4-Perf-Edge` |
 | `NFR-SCALE-004` | `SCALE` | مانور backlog و watermark `70%/85%` MinIO و پاک‌سازی orphan بدون حذف ردیف در حال بازبینی | `SPEC-06` | `L3-Int-MinIO`, `L4-Chaos-OCR` |
 | `NFR-SCALE-005` | `SCALE` | اشباع ۶ صف `RabbitMQ`، بررسی `reject-publish`، prefetch و صفر حذف پیام آماده | `SPEC-06` | `L3-Int-MQ`, `L4-Chaos-MQ` |
-| `NFR-SCALE-006` | `SCALE` | اشباع poolهای Bulk/Analytics و اثبات صفر گرسنگی `pgxpool` در OTP (`24` اتصال مستقل) | `SPEC-06` | `L4-Chaos-Bulkhead` |
+| `NFR-SCALE-006` | `SCALE` | اشباع poolهای Bulk/Analytics درون سقف نقش `sms-hub` و اثبات صفر گرسنگی `pgxpool` در OTP (`24` اتصال مستقل) | `SPEC-06` | `L4-Chaos-Bulkhead` |
 | `NFR-REL-001` | `REL` | شبیه‌سازی اختلال و محاسبهٔ شمارشی error budget سی‌روزه برای هر ۵ plane | `SPEC-06` | `L4-Chaos-SLI` |
 | `NFR-REL-002` | `REL` | قطع کامل کارگزار و Redis غیر-OTP همراه پایداری مسیر OTP و بازسازی ایمن Redis OTP | `SPEC-06` | `L4-Chaos-Bulkhead` |
 | `NFR-REL-003` | `REL` | تزریق ۵ خطا، circuit breaker (`OPEN=30 s`, `HALF_OPEN lease=5 s`) و توقف در `AUTH_ERROR` | `SPEC-06` | `L3-Int-SMS`, `L4-Chaos-OTP` |
 | `NFR-REL-004` | `REL` | مانور `P-RETRY` (`1,2,4,8,16 s` + jitter)، بازپخش `DLQ` با گارد رضایت و منع تکرار مبهم | `SPEC-06` | `L3-Int-MQ`, `L4-Chaos-DLQ` |
-| `NFR-REL-005` | `REL` | مانور بازیابی `PostgreSQL 16` PITR با WAL (`archive_timeout=60 s`) و سنجش `RPO/RTO` | `SPEC-06` | `L4-DR-Restore` |
+| `NFR-REL-005` | `REL` | مانور بازیابی منطقی `smshub_prod` روی پایگاه بازیابی مجزا (هم‌راستا با سیاست WAL/backup موجود `postgress`) و سنجش `RPO/RTO` | `SPEC-06` | `L4-DR-Restore` |
 | `NFR-REL-006` | `REL` | ممیزی SQL پارتیشن ۳ماه آینده، `DETACH PARTITION`، checksum manifest و نقش نگهداری | `Implementation Checkpoint` | `CP-01` (`L2-Schema`) |
 | `NFR-SEC-001` | `SEC` | اسکن پورت/TLS (فقط Edge و DLR در DMZ) و آزمون HMAC/IP وب‌هوک با fixture منفی | `SPEC-06` | `L5-Sec-Edge`, `L5-Sec-DLR` |
-| `NFR-SEC-002` | `SEC` | تست شبکهٔ کانتینر `services/ocr-worker/` (`egress=DENY ALL`) و نبود دسترسی مستقیم DB | `SPEC-06` | `L5-Sec-OCR-Net` |
+| `NFR-SEC-002` | `SEC` | تست شبکهٔ کانتینر `services/ocr-worker/` روی `SMS-hub` (`egress=DENY ALL`) و نبود دسترسی مستقیم به `postgress` | `SPEC-06` | `L5-Sec-OCR-Net` |
 | `NFR-SEC-003` | `SEC` | ماتریس RBAC چهار نقش مدیریتی + ACL دسته/تصویر + پوشش‌دادن خروجی | `SPEC-06` | `L5-Sec-RBAC` |
 | `NFR-SEC-004` | `SEC` | اسکن ایستا secret، بررسی `HMAC-SHA-256` با pepper بیرون DB، چرخش کلید و TTL پوشش `otp:sealed` | `Implementation Checkpoint` | `L2-Static`, `L5-Sec-Secret` |
 | `NFR-SEC-005` | `SEC` | آزمون واحد و DAST دفاعی ۱۰ کنترل OWASP (AST SQLi، SSRF redirect، MIME magic-byte، RFC 7807) | `SPEC-06` | `L5-Sec-OWASP` |
@@ -227,6 +227,11 @@
 ## ۳. هرم آزمون، محیط‌ها و معماری ابزارهای راستی‌آزمایی (`ADR-001..007`)
 
 تمام آزمون‌های سامانه در شش لایهٔ سلسله‌مراتبی و تکرارپذیر سازمان‌دهی می‌شوند تا هر تغییر کد یا قرارداد پیش از ادغام به `main` به‌صورت خودکار سنجیده شود.
+
+**توپولوژی محیط‌های نگارش، اجرا و آزمون (`CHORE-INFRA-TOPOLOGY-SYNC`):**
+- **ایستگاه نگارش و قراردادها (`macOS`):** محیط کار `/Users/ahmad/Desktop/work/sms-hub` مرجع نگهداری مشخصات (`SPEC-00..06`)، ADRها، `OpenAPI 3.1`، `docs/PROGRESS-LOG.md` و عملیات Git/PR است.
+- **میزبان اجرای برنامه و سرویس‌های غیر-DB (`SMS-hub`، `192.168.1.28`):** اجرای پشتهٔ Docker Compose شامل سرویس‌های کانتینری Go (`api`، `redirector`، `worker-otp`، `worker-bulk`، `worker-analytics`)، `ocr-worker` پایتون (`ocr_isolated`)، `web`، و سرویس‌های پشتیبان غیرپایگاه‌داده‌ای (`RabbitMQ`، `redis-otp`، `redis-edge`، `MinIO` و `Self-Hosted Matomo`). هیچ کانتینر محلی `PostgreSQL` روی `SMS-hub` یا macOS اجرا نمی‌شود.
+- **پایگاه دادهٔ هدف آزمون (`postgress`، `192.168.1.27`):** آزمون‌های `L2-Schema`، `L3-Int-PG` و `CP-01` منحصراً روی پایگاه منطقی `smshub_dev` با نقش‌های `smshub_dev_migrator` / `smshub_dev_app` / `smshub_dev_edge_ro` اجرا می‌شوند؛ هرگونه اتصال، مهاجرت، seed یا آزمون روی `smshub_prod` یا سایر پایگاه‌های هم‌میزبان، و هرگونه تغییر در `postgresql.conf`/`pg_hba.conf`/تنظیمات کلاستر اکیداً ممنوع است.
 
 ### ۳.۱. لایهٔ ۱ — آزمون‌های واحد قطعی (`L1-Unit` و `L1-Unit-Py`)
 
@@ -255,6 +260,8 @@
 - **آداپتور شبیه‌سازی‌شدهٔ پیامک و `Matomo` (`L3-Int-SMS`, `L3-Int-Matomo`):** پوشش هر ۸ خطای نرمال‌شدهٔ `SmsProviderPort`، تاخیر و استعلام `local_id` با سقف `250 ms`، تداخل وب‌هوک امضاشده و `DLR` poller در یک تلاش واحد، ثبت لغو دریافت (`لغو11`) و ارسال server-side پاک‌سازی‌شده به کانتینر `Self-Hosted Matomo` بدون انتقال `sms_cid` یا PII.
 
 ### ۳.۴. لایهٔ ۴ — آزمون‌های کارایی، جهش بار و مهندسی آشوب (`L4-Perf`, `L4-Chaos`)
+
+**پادمان آزمون بار روی میزبان مشترک (`Shared-Instance Load-Testing Guardrail`):** از آنجا که `smshub_dev` و `smshub_prod` به‌همراه سایر برنامه‌های سازمانی بر روی نمونهٔ واحد `postgress` قرار دارند، آزمون‌های بار `k6` (`L4-Perf-*` و `L4-Chaos-Bulkhead`) روی `smshub_dev` باید با سقف بستهٔ `pgxpool` و `CONNECTION LIMIT` نقش‌های `smshub_dev_*` و منحصراً در پنجرهٔ کم‌بار تأییدشده اجرا شوند؛ هرگونه آزمون اشباع کامل پایگاه داده که ظرفیت اتصال یا I/O کلاستر را تا مرز اشباع ببرد باید روی پایگاه آزمون ایزولهٔ موقت خارج از بار عملیاتی تولید اجرا گردد تا `smshub_prod` و برنامه‌های هم‌میزبان روی `postgress` هرگز افت کیفیت نبینند.
 
 | شناسهٔ سناریو | ابزار و ورودی | شرط تزریق خطا یا فشار | معیار قطعی عبور (`Pass/Fail`) |
 | --- | --- | --- | --- |
@@ -291,7 +298,7 @@
 
 | Checkpoint | عنوان و وابستگی | اقدامات میدانی اجباری | معیار قطعی عبور (`Pass/Fail`) |
 | --- | --- | --- | --- |
-| `CP-01` | پایگاه دادهٔ `PostgreSQL 16` زنده، پارتیشن‌بندی و `EXPLAIN ANALYZE` (`ADR-002`, `NFR-SCALE-002`, `NFR-REL-006`) | اجرای مهاجرت‌ها، ساخت خودکار پارتیشن ۳ ماه آینده با advisory lock، تولید دادهٔ مصنوعی هم‌وزن `ASM-01..04` و اخذ `EXPLAIN ANALYZE` روی کوئری‌های `Filter AST` و join `click_events` | صفر sequential scan ناخواسته روی جداول پارتیشن‌دار (تأیید partition pruning)، `preview p95 <= 500 ms` و موفقیت مانور `PITR` (`WAL archive_timeout=60 s`) |
+| `CP-01` | پایگاه دادهٔ `PostgreSQL 16` زنده روی `postgress` (`smshub_dev` فقط)، پارتیشن‌بندی و `EXPLAIN ANALYZE` (`ADR-002`, `NFR-SCALE-002`, `NFR-REL-006`) | اجرای مهاجرت‌ها، تست `v_edge_short_links`، ساخت خودکار پارتیشن ۳ ماه آینده با advisory lock، تولید دادهٔ مصنوعی هم‌وزن `ASM-01..04` و اخذ `EXPLAIN ANALYZE` منحصراً روی `smshub_dev` با نقش‌های `smshub_dev_migrator` و `smshub_dev_edge_ro` (هرگونه اتصال یا تغییر روی `smshub_prod`، پایگاه‌های هم‌میزبان یا پیکربندی سراسری `postgress` اکیداً ممنوع است) | صفر sequential scan ناخواسته روی جداول پارتیشن‌دار (تأیید partition pruning)، `preview p95 <= 500 ms`، کنترل دسترسی محدود `smshub_dev_edge_ro` و موفقیت مانور بازیابی منطقی `smshub_dev` (هم‌راستا با سیاست backup/WAL موجود `postgress`) |
 | `CP-02` | درگاه واقعی ارائه‌دهندگان پیامک ایران (`ADR-004`, `HLD-OQ-01`, `DM-OQ-03`) | اجرای آزمون sandbox/خط واقعی روی حساب‌های Kavenegar / MeliPayamak / FarazSMS / SMS.ir / Ghasedak: اندازه‌گیری زمان پاسخ `local_id`، پارامترهای Pattern/Lookup، دریافت `DLR` امضاشده و `DLR` poller | تأخیر استعلام `local_id` در بودجهٔ `250–500 ms`، تطابق ۱۰۰٪ پروفایل خطا با ۸ ردهٔ نرمال‌شده، صحت امضای HMAC/allowlist وب‌هوک و صفر مسیریابی متقاطع خط خدماتی/تبلیغاتی |
 | `CP-03` | `Self-Hosted Matomo`، Geo-IP ایران و `API-OQ-01` (`ADR-005`, `HLD-OQ-04`) | تست اتصال داخلی از `AnalyticsTrackerPort` به Matomo، آزمون پایگاه Geo-IP محلی روی رنج IP اپراتورهای همراه ایران و تست کامل مصرف `sms_cid` در صفحهٔ مقصد اول‌شخص | تحویل ۱۰۰٪ رویدادهای پاک‌شده در شبکهٔ داخلی، تشخیص صحیح استان/ردهٔ شبکه بدون خروج دادهٔ خام، صفر `sms_cid` یا PII در گزارش Matomo و رد با `422 ERR-CMP-001` برای دامنهٔ خارج allowlist |
 | `CP-04` | بنچمارک OCR روی عکس‌های واقعی مانیتور و مانور purge (`ADR-006`, `ADR-007`, `OCR-OQ-04`) | آزمون موتور محلی روی ۵ تا ۱۰ عکس مجاز واقعی مانیتور (`DBEAVER_GRID_12COL`، شامل `HEIC`، moiré، سطر فعال، کاما، صفر آغازین) و اجرای کامل چرخهٔ تا `IMMEDIATE_POST_COMMIT_PURGE` روی MinIO | انطباق دقیق شمارهٔ همراه `>= 98%` پیش از بازبینی روی حداقل ۵۰۰ سلول (`ADR-006-R1`)، `p95 <= 15 s` در `2 vCPU / 2 GiB`، تکمیل پاک‌سازی تمام نسخه‌های MinIO در `<= 60 s` و پاسخ `410 ERR-OCR-005` |
@@ -305,7 +312,7 @@
 | گام | دامنهٔ کار اجرایی | الگوی شاخهٔ Git | لایه‌های آزمون و Checkpoint الزامی | نقطهٔ عطف SemVer |
 | --- | --- | --- | --- | --- |
 | **۰ (پیش‌نیاز)** | قفل‌شدن کامل مشخصات `SPEC-00..06` و `ADR-001..007` بدون تناقض | `spec/spec-06-traceability-test-plan` | ممیزی خودکار کل مخزن (Mermaid، JSON، لینک‌ها، `0` گسست ردیابی) | `v0.2.0-spec.complete` |
-| **۱** | اسکلت Monorepo، Docker Compose پایه، مهاجرت‌های `PostgreSQL 16`، قرارداد `OpenAPI 3.1` (`oapi-codegen` / `openapi-typescript`) و زیرساخت لاگ/متریک بدون PII | `chore/repo-scaffold-pg16-openapi` | `L2-Schema`، `L2-Contract`، `L2-Static`، `CP-01` | `v0.3.0-mvp.core` |
+| **۱** | اسکلت Monorepo، پشتهٔ Docker Compose غیر-DB روی `SMS-hub` (بدون کانتینر محلی Postgres) متصل به `smshub_dev` روی `postgress` اشتراکی، مهاجرت‌های `PostgreSQL 16`، قرارداد `OpenAPI 3.1` (`oapi-codegen` / `openapi-typescript`) و زیرساخت لاگ/متریک بدون PII | `chore/repo-scaffold-pg16-openapi` | `L2-Schema`، `L2-Contract`، `L2-Static`، `CP-01` | `v0.3.0-mvp.core` |
 | **۲** | کتابخانهٔ دامنهٔ مشترک در Go: نرمال‌سازی `+989`، محاسبه‌گر قطعه `GSM7/UCS2`، پورت `SmsProviderPort`، کلاینت‌های آداپتور و `RFC 7807` middleware | `feat/core-domain-sms-adapters` | `L1-Unit`، `L2-Contract`، `L3-Int-SMS`، `CP-02` | `v0.4.0-sms.domain` |
 | **۳** | درگاه سازمانی OTP (`cmd/api` مسیر OTP + `otp.dispatch` + `redis-otp` + استعلام `local_id` و failover + ممیزی هزینه) | `feat/otp-gateway-bulkhead` | `L1-Unit`، `L3-Int-Redis`، `L3-Int-MQ`، `L4-Chaos-OTP`، `L5-Sec` | `v0.5.0-otp.gateway` |
 | **۴** | ماژول CRM، رجیستری ویژگی‌های سفارشی، موتور پارامتری `Filter AST`، پیش‌نمایش زنده و مدیریت رضایت (`RecordConsentEvent`) | `feat/crm-profiles-filter-ast` | `L1-Unit`، `L2-Contract`، `L3-Int-PG`، `L4-Perf-CRM`، `L5-Sec-OWASP` | `v0.6.0-crm.segments` |
@@ -327,7 +334,7 @@ flowchart LR
     l1 --> l3["L3 Integration: PG16, RabbitMQ, Dual Redis, MinIO, Mock SMS, Matomo"]
     l2 --> l3
     l3 --> l5["L5 Security and Privacy: OWASP, RBAC, Zero-PII Logs, OCR Deny Egress"]
-    l3 --> l4["L4 k6 Burst, OTP Bulkhead Isolation, Circuit Breaker and PITR Chaos"]
+    l3 --> l4["L4 k6 Burst, OTP Bulkhead Isolation, Circuit Breaker and DR Chaos"]
     l5 --> l6["L6 Playwright E2E and dashboard-design Visual RTL QA"]
     l4 --> l6
     l6 --> cp["Field Checkpoints CP-01..CP-04 on Target Infrastructure"]
