@@ -46,9 +46,9 @@
 | Control Plane | React SPA در شبکهٔ خصوصی یا VPN و Go Core API برای `CRM`، `CMP`، بازبینی `OCR` و گزارش `LNK`. کنترل نقش در API اعمال می‌شود. | مرورگر فقط با رابط‌های مجاز کار می‌کند. کلیدهای سرویس و مجوزهای پایگاه داده به‌ازای نقش اجرایی جدا هستند. سقف اتصال و زمان اجرای درخواست گزارش مستقل از مرور و ثبت عملیاتی است. |
 | OTP Gateway Plane | Go OTP Gateway و Go OTP Dispatch Worker پشت شبکهٔ خصوصی، با RabbitMQ و Redis اختصاصی OTP، هویت ماشینی هر `client_app_id` و مسیرهای اختصاصی `Service Line` و `Pattern/Lookup`. | کارگزار OTP در قلمرو منابع جدا از بار غیر OTP اجرا می‌شود. پردازش DLR مربوط به OTP نیز صف و مصرف‌کنندهٔ جدا از ارسال OTP و DLR تبلیغاتی دارد. محدودکنندهٔ نرخ تبلیغاتی و کمبود منابع OCR در مسیر ارسال OTP مشارکت ندارند. |
 | Bulk Campaign & OCR Ingestion Plane | Go Bulk Campaign Worker، Go DLR Poller و Python On-Prem OCR Worker با صف‌ها و حساب‌های ماشین مستقل. تصاویر و مشتقات داخل Private Object Storage هستند. | تلاش مجدد، سقف هم‌زمانی و فشار برگشتی برای هر صف جدا است. OCR فقط نتیجهٔ ساخت‌یافته به مسیر staging می‌دهد. ارسال انبوه در ساعات سکوت یا نبود شرایط dispatch معلق می‌شود، با حفظ وضعیت گیرندگان. |
-| Public Redirector/Analytics Plane | Go Edge Redirector تنها سطح عمومی `GET /{short_code}` روی دامنهٔ برند است. DLR Webhook Receiver سطح عمومی جداگانه برای ارائه‌دهندگان است. Click Ingestion Worker، Analytics Forwarder و Self-Hosted Matomo خصوصی‌اند. | Edge فقط Redis لبه، نمای نگاشت خواندنی در PostgreSQL لبه و مجوز انتشار رویداد محدود دارد. دسترسی شبکه‌ای به PostgreSQL تراکنشی و سرویس‌های OTP و CRM ندارد. قطع Matomo یا تأخیر ثبت کلیک مسیر پاسخ `302` را مسدود نمی‌کند. |
+| Public Redirector/Analytics Plane | Go Edge Redirector تنها سطح عمومی `GET /{short_code}` روی دامنهٔ برند است. DLR Webhook Receiver سطح عمومی جداگانه برای ارائه‌دهندگان است. Click Ingestion Worker، Analytics Forwarder و Self-Hosted Matomo خصوصی‌اند. | Edge فقط `redis-edge` روی `SMS-hub`، نمای خواندنی `v_edge_short_links` روی `postgress` با نقش `smshub_*_edge_ro` و مجوز انتشار رویداد محدود دارد. دسترسی به جداول تراکنشی PostgreSQL و سرویس‌های OTP و CRM ندارد. قطع Matomo یا تأخیر ثبت کلیک مسیر پاسخ `302` را مسدود نمی‌کند. |
 
-ورود از اینترنت فقط برای تغییرمسیر و وب‌هوک DLR است. مبدأ وب‌هوک با امضای قابل اعتبارسنجی یا فهرست IPهای مجاز ارائه‌دهنده، مطابق قابلیت تأییدشدهٔ هر آداپتور، کنترل می‌شود. در صورت وجود هر دو کنترل اعمال می‌شوند. سرویس‌های ارسال فقط مسیر خروجی لازم به ارائه‌دهنده را دارند. OCR مجوز خروج به اینترنت یا API ابری ندارد. رمزگذاری در محل ذخیره، `TLS` برای انتقال داده، پوشاندن شماره و حذف OTP خوانا، کلید ارائه‌دهنده و دادهٔ کامل تصویر از لاگ برای مرزهای مرتبط اعمال می‌شوند. محدودیت منابع میزبان، اتصال پایگاه داده و مجوز شبکه در استقرار و آزمون خطا بررسی می‌شوند. [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md)
+ورود از اینترنت فقط برای تغییرمسیر و وب‌هوک DLR روی میزبان `SMS-hub` (`192.168.1.28`) است. کلیهٔ باینری‌های کانتینری Go (`api`، `redirector`، `worker-otp`، `worker-bulk`، `worker-analytics` و غیره)، `ocr-worker` پایتون، رابط وب React و سرویس‌های غیرپایگاه‌داده‌ای (`RabbitMQ`، `redis-otp`، `redis-edge`، `MinIO` خصوصی و `Self-Hosted Matomo`) صرفاً بر روی `SMS-hub` اجرا می‌شوند، در حالی که مستندسازی و کنترل مخزن در محیط macOS (`/Users/ahmad/Desktop/work/sms-hub`) باقی می‌ماند. پایگاه دادهٔ `PostgreSQL 16+` به‌جای کانتینر محلی، بر روی میزبان اشتراکی تک‌نمونه‌ای `postgress` (`192.168.1.27`) با دو پایگاه منطقی مجزای `smshub_dev` و `smshub_prod`، نقش‌های کم‌دسترسی (`smshub_*_app`، `smshub_*_migrator`، `smshub_*_edge_ro`) و بدون تغییر در پیکربندی سراسری سرور یا اخلال در سایر برنامه‌های هم‌میزبان مستقر است. مبدأ وب‌هوک با امضای قابل اعتبارسنجی یا فهرست IPهای مجاز ارائه‌دهنده، مطابق قابلیت تأییدشدهٔ هر آداپتور، کنترل می‌شود. در صورت وجود هر دو کنترل اعمال می‌شوند. سرویس‌های ارسال فقط مسیر خروجی لازم به ارائه‌دهنده را دارند. `ocr-worker` در شبکهٔ `ocr_isolated` بدون خروج به اینترنت (`egress = DENY ALL`) و بدون مسیر شبکه به `postgress` اجرا می‌شود. رمزگذاری در محل ذخیره، `TLS` سازگار با تنظیمات موجود `postgress` برای انتقال داده، پوشاندن شماره و حذف OTP خوانا، کلید ارائه‌دهنده و دادهٔ کامل تصویر از لاگ برای مرزهای مرتبط اعمال می‌شوند. محدودیت منابع میزبان، سقف اتصال هر نقش (`CONNECTION LIMIT` / `pgxpool`) و مجوز شبکه در استقرار و آزمون خطا بررسی می‌شوند. [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md)
 
 ## 3. C4 Level 1 — زمینهٔ سامانه
 
@@ -91,29 +91,35 @@ flowchart LR
   providers["External Iranian SMS Providers"]
   landing["External Landing Site or Backend"]
   subgraph platform["System Boundary: Internal CRM and Messaging Platform"]
-    subgraph dmz["Public ingress zone"]
-      edge["Go Edge Redirector"]
-      dlrIn["Go DLR Webhook Receiver"]
+    subgraph smsHubHost["Application Execution Host: SMS-hub - 192.168.1.28"]
+      subgraph dmz["Public ingress zone"]
+        edge["Go Edge Redirector"]
+        dlrIn["Go DLR Webhook Receiver"]
+      end
+      subgraph privateNet["Private application and non-DB services"]
+        spa["React SPA"]
+        core["Go Core API and Outbox Relay"]
+        otpApi["Go OTP Gateway"]
+        otpWorker["Go OTP Dispatch Worker"]
+        bulk["Go Bulk Campaign Worker"]
+        dlrPoll["Go DLR Poller and Reconciler - separate pools"]
+        clicks["Go Click Ingestion Worker"]
+        forwarder["Go Analytics Forwarder"]
+        projection["Go Link Projection Publisher"]
+        redisEdge[("Redis Edge Cache")]
+        redisOtp[("Redis OTP")]
+        rmqOtp["RabbitMQ OTP"]
+        rmqOther["RabbitMQ Non-OTP"]
+        storage[("Private S3-compatible MinIO")]
+        matomo["Self-Hosted Matomo and its private datastore"]
+      end
+      subgraph ocrIsolated["ocr_isolated network - egress DENY ALL, no DB route"]
+        ocr["Python On-Prem OCR Worker"]
+      end
     end
-    subgraph privateNet["Private organizational network or VPN"]
-      spa["React SPA"]
-      core["Go Core API and Outbox Relay"]
-      otpApi["Go OTP Gateway"]
-      otpWorker["Go OTP Dispatch Worker"]
-      bulk["Go Bulk Campaign Worker"]
-      dlrPoll["Go DLR Poller and Reconciler (separate pools)"]
-      ocr["Python On-Prem OCR Worker"]
-      clicks["Go Click Ingestion Worker"]
-      forwarder["Go Analytics Forwarder"]
-      projection["Go Link Projection Publisher"]
-      pg["PostgreSQL 16+ Transactional"]
-      edgePg[("PostgreSQL 16+ Edge Projection")]
-      redisEdge[("Redis Edge Cache")]
-      redisOtp[("Redis OTP")]
-      rmqOtp["RabbitMQ OTP"]
-      rmqOther["RabbitMQ Non-OTP"]
-      storage[("Private S3-compatible Object Storage")]
-      matomo["Self-Hosted Matomo and its private datastore"]
+    subgraph postgressHost["Shared Single-Instance DB Host: postgress - 192.168.1.27"]
+      pg[("PostgreSQL 16+ Logical DBs: smshub_dev / smshub_prod")]
+      edgePg[("v_edge_short_links via smshub_edge_ro role")]
     end
   end
   staff -->|"Private HTTPS"| spa
@@ -361,7 +367,7 @@ sequenceDiagram
   participant recipient as ACT-05
   participant edge as Go Edge Redirector
   participant cache as Redis Edge Cache
-  participant projection as PostgreSQL Edge Projection
+  participant projection as postgress v_edge_short_links
   participant q as RabbitMQ analytics.click
   participant ledger as Click Ingestion and PostgreSQL Ledger
   participant tracker as Analytics Forwarder
@@ -443,12 +449,12 @@ sequenceDiagram
 | ADR | Status | تصمیم و اثر مستقیم |
 | --- | --- | --- |
 | [ADR-001](../adrs/ADR-001-tech-stack-go-react-python-ocr.md) | `Accepted` | Go برای هسته و مسیرهای اجرا، Python برای استخراج محلی و React/TypeScript برای پنل فارسی |
-| [ADR-002](../adrs/ADR-002-primary-database-and-custom-attributes.md) | `Accepted` | PostgreSQL 16+، ستون‌های پایه، JSONB/GIN با رجیستری نوع‌دار و پارتیشن زمانی |
+| [ADR-002](../adrs/ADR-002-primary-database-and-custom-attributes.md) | `Accepted` | PostgreSQL 16+ روی میزبان اشتراکی تک‌نمونه‌ای `postgress` (`smshub_dev` / `smshub_prod`) با نقش‌های کم‌دسترسی، ستون‌های پایه، JSONB/GIN و پارتیشن زمانی |
 | [ADR-003](../adrs/ADR-003-messaging-broker-and-bulkhead-isolation.md) | `Accepted` | RabbitMQ با مرز منابع OTP، صف و DLX مستقل، Redis برای نرخ، تکرارپذیری و نگاشت لبه |
 | [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md) | `Accepted` | `SmsProviderPort`، مسیر جداگانهٔ خطوط، failover مرتب با تفکیک `RATE_LIMITED` قطعی از پذیرش مبهم و استعلام `local_id`، DLR دوگانه و دفتر هزینهٔ فقط‌افزودنی |
 | [ADR-005](../adrs/ADR-005-click-attribution-and-analytics-stack.md) | `Accepted` | دفتر دست‌اول روی PostgreSQL با ورود RabbitMQ و Self-Hosted Matomo در شبکهٔ داخلی |
 | [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md) | `Accepted` | OCR محلی نمایهٔ `DBEAVER_GRID_12COL` با OpenCV، صفر خروج به اینترنت و بازبینی انسانی |
-| [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری با دو سطح عمومی و `IMMEDIATE_POST_COMMIT_PURGE` در مخزن خصوصی تصویر |
+| [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری برنامه روی `SMS-hub` متصل به `postgress` مشترک (نگارش مستندات روی macOS)، دو سطح عمومی و `IMMEDIATE_POST_COMMIT_PURGE` در مخزن خصوصی تصویر |
 
 `SPEC-02` مدل داده و چرخهٔ وضعیت، `SPEC-03` قرارداد OpenAPI 3.1 و خطاهای `application/problem+json`، اسناد `SPEC-04` قواعد تفصیلی و سناریوهای پذیرش، `SPEC-05` اهداف سطح خدمت و بازنشانی بحران، و `SPEC-06` آزمون‌های قابل ردیابی را تکمیل می‌کنند.
 

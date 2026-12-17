@@ -4,7 +4,7 @@
 | --- | --- |
 | Document ID | `ADR-002` |
 | Status | `Accepted` |
-| Date | `2026-12-15` |
+| Date | `2026-12-15` (Amended `2026-12-17` — `CHORE-INFRA-TOPOLOGY-SYNC`) |
 | Linked Spec Sections | [کانتینرها](../specs/01-hld-architecture-and-adrs.md#container-view)، [جریان B](../specs/01-hld-architecture-and-adrs.md#flow-b)، [جریان D](../specs/01-hld-architecture-and-adrs.md#flow-d)، [SPEC-00](../specs/00-system-overview-and-glossary.md) |
 
 ## زمینه و قیود
@@ -31,7 +31,14 @@
 - `custom_attributes JSONB` با شاخص `GIN` و اعتبارسنجی طبق `custom_attribute_definitions` ذخیره می‌شود. `attribute_key` ثابت است. نوع، مقادیر مجاز، وضعیت فعال و قابلیت فیلتر در API بررسی می‌شوند. کامپایلر `Filter AST` کلیدها و عملگرها را با رجیستری مجاز تطبیق می‌دهد و مقدارها را به‌صورت پارامتر به SQL می‌دهد. برای عملگرهای بازه‌ای یا مرتب‌سازی، شاخص‌های نوع‌دار با شواهد طرح اجرا اضافه می‌شوند.
 - `click_events`، دادهٔ حجیم رخداد DLR و `Cost Ledger` به‌صورت `RANGE` زمانی و بر مبنای زمان ثبت قطعی رویداد در UTC پارتیشن‌بندی می‌شوند. پارتیشن مقصد از پیش آماده می‌شود. بازپخش با همان کلید منطقی و زمان رویداد انجام می‌شود. برای هویت‌هایی که در کل پارتیشن‌ها باید یکتا باشند، مرجع یکتای غیرپارتیشن‌دار در همان تراکنش درج می‌شود. PostgreSQL در قید یکتای پارتیشن‌دار ستون‌های پارتیشن را لازم می‌داند. [مستند PostgreSQL 16](https://www.postgresql.org/docs/16/ddl-partitioning.html)
 - ثبت تصویر ثابت، تغییر وضعیت همراه outbox، ثبت نسخهٔ تأییدشدهٔ OCR و تعدیل هزینه مرزهای تراکنشی مشخص دارند. نقش برنامه روی دفتر هزینه مجوز اضافه‌کردن دارد. سابقهٔ تعرفه و تعدیل حفظ می‌شود. بایگانی یا حذف بر مبنای دورهٔ نگهداری مصوب در `SPEC-02` و `SPEC-05` انجام می‌شود.
-- PostgreSQL لبه فقط نمای نگاشت حداقلی را نگه می‌دارد. کاربران لبه به جداول CRM و تاریخی وصل نمی‌شوند. طرح ستون‌ها، قیدها، سیاست پارتیشن و catalog شاخص‌ها در `SPEC-02` تکمیل می‌شود.
+- نمای لبه (`v_edge_short_links` روی `edge_short_links`) داخل همان پایگاه منطقی `sms-hub` (`smshub_dev` یا `smshub_prod`) نگهداری می‌شود و از طریق نقش خواندنی کم‌دسترسی (`smshub_dev_edge_ro` / `smshub_prod_edge_ro`) جدا می‌شود. کاربران لبه تنها مجوز `SELECT` روی `v_edge_short_links` دارند و به جداول CRM، OTP، دفتر هزینه و تاریخچه متصل نمی‌شوند. طرح ستون‌ها، قیدها، سیاست پارتیشن و catalog شاخص‌ها در `SPEC-02` تکمیل می‌شود.
+- **اصلاحیهٔ توپولوژی میزبان مشترک (`postgress` تک‌نمونه‌ای، `CHORE-INFRA-TOPOLOGY-SYNC`):** سامانهٔ `sms-hub` از میزبان اجرای برنامه `SMS-hub` (`192.168.1.28`) به نمونهٔ واحد و موجود `PostgreSQL 16` روی میزبان اشتراکی `postgress` (`192.168.1.27`) متصل می‌شود؛ هیچ کانتینر محلی PostgreSQL روی `SMS-hub` یا ایستگاه macOS (`/Users/ahmad/Desktop/work/sms-hub`) اجرا نمی‌شود و هیچ کلاستر یا پورت ثانویه‌ای (`5433`) یا جداسازی سطح WAL/cgroup روی `postgress` ایجاد نمی‌گردد:
+  - دو پایگاه دادهٔ منطقی جداگانه درون همان نمونهٔ موجود ایجاد می‌شوند: `smshub_dev` و `smshub_prod`.
+  - نقش‌های کم‌دسترسی مجزا برای هر محیط تعریف می‌شوند: `smshub_dev_app`، `smshub_dev_migrator`، `smshub_dev_edge_ro` در برابر `smshub_prod_app`، `smshub_prod_migrator`، `smshub_prod_edge_ro`.
+  - جداسازی غیرمداخله‌گر صرفاً در سطح اشیای `sms-hub` اعمال می‌شود: اجرای `REVOKE CONNECT ON DATABASE smshub_prod FROM PUBLIC` (و کنترل معادل برای `smshub_dev`) و `REVOKE ALL ON SCHEMA public FROM PUBLIC` فقط داخل پایگاه‌های `sms-hub`، بدون هیچ تغییری در پایگاه‌ها یا نقش‌های سایر برنامه‌های هم‌میزبان.
+  - تعیین سقف `CONNECTION LIMIT` و `statement_timeout` به‌ازای هر نقش `sms-hub` تا بار `smshub_dev` یا گزارش‌های تحلیلی نتوانند ظرفیت اتصال نمونهٔ مشترک مورد استفادهٔ `smshub_prod` و سایر برنامه‌های سازمانی را اشباع کنند.
+  - استفاده از پارامتر `SSL/TLS` سمت کلاینت (`pgx/v5`) سازگار با پیکربندی موجود `postgress`، بدون نیاز به تغییر `pg_hba.conf`، `postgresql.conf`، قوانین فایروال میزبان یا تنظیمات سراسری کلاستر، و بدون راه‌اندازی مجدد سرویس PostgreSQL.
+  - کپی‌کردن PII واقعی از `smshub_prod` به `smshub_dev` اکیداً ممنوع است و عامل‌های اجرایی هوش مصنوعی (`Codex` / `Antigravity Hydrogen`) صرفاً مجاز به اتصال به `smshub_dev` با اعتبارنامهٔ `smshub_dev_*` هستند.
 
 ## پیامدها و کاهش اثر
 
