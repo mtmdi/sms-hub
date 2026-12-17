@@ -7,6 +7,7 @@
 | Document ID | `SPEC-02` |
 | Version | `1.0.0` |
 | Status | `Draft` |
+| شمار اشیای مدل | `32` جدول منطقی، `1` نمای خواندنی، `97` دستور شاخص الزامی. پارتیشن نمونه، شاخص ضمنی قیدها و شاخص expression نمونه در این شمار نیستند. |
 | دامنه | `CRM`، `CMP`، `SMS`، `OTP`، `LNK`، `OCR` و `SYS` |
 | مبنا | [SPEC-00](00-system-overview-and-glossary.md)، [SPEC-01](01-hld-architecture-and-adrs.md)، [ADR-002](../adrs/ADR-002-primary-database-and-custom-attributes.md)، [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md)، [ADR-005](../adrs/ADR-005-click-attribution-and-analytics-stack.md)، [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md)، [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) |
 
@@ -74,6 +75,7 @@ erDiagram
     provider_tariffs ||--o{ campaign_recipients : estimates
     campaign_recipients ||--o| short_links : reserves
     short_links ||--o{ click_events : attributes
+    first_party_tracking_domains o|..o{ short_links : authorizes_token
     short_links ||..o| edge_short_links : projects
     edge_short_links ||..o| v_edge_short_links : exposes
     event_dedup_keys ||--o| click_events : deduplicates
@@ -296,18 +298,34 @@ WHERE deleted_at IS NULL AND jsonb_typeof(custom_attributes -> 'loyalty_points')
 | `consent_event_id` | `UUID` | `N` | — | PK، UUIDv7 | `P1` | شناسهٔ ثبت |
 | `contact_id` | `UUID` | `N` | — | FK contacts | `P1` | مخاطب |
 | `event_type` | `TEXT` | `N` | — | OPT_OUT یا OPT_IN | `P2` | عمل ثبت‌شده |
-| `source` | `TEXT` | `N` | — | PROVIDER_SIGNAL، ADMIN یا INTERNAL_API | `I0` | کانال ثبت |
+| `source` | `TEXT` | `N` | — | PROVIDER_SIGNAL، ADMIN یا INTERNAL_API | `I0` | منبع ثبت |
+| `inbound_channel` | `TEXT` | `Y` | — | فقط INBOUND_KEYWORD برای لغو ورودی | `I0` | کانال دریافت در SMS |
+| `keyword_normalized` | `TEXT` | `Y` | — | فقط لغو11 برای INBOUND_KEYWORD | `I0` | کلیدواژهٔ نرمال |
+| `provider_id` | `UUID` | `Y` | — | FK sms_providers، برای INBOUND_KEYWORD لازم | `I0` | ارائه‌دهندهٔ رخداد |
+| `raw_inbound_id` | `VARCHAR(256)` | `Y` | — | شناسهٔ معتبر و غیرخالی ارائه‌دهنده، برای INBOUND_KEYWORD لازم | `P1` | شناسهٔ ورودی، بدون متن یا شماره |
 | `source_event_key` | `BYTEA` | `N` | — | UNIQUE، 32 بایت HMAC هویت رخداد | `P1` | تکرارپذیری |
 | `actor_user_id` | `UUID` | `Y` | — | FK admin_users | `P1` | برای عمل ADMIN لازم |
 | `occurred_at` | `TIMESTAMPTZ` | `N` | — | زمان مؤثر رویداد معتبر | `P1` | ترتیب رضایت |
 | `recorded_at` | `TIMESTAMPTZ` | `N` | `now()` | >= occurred_at | `I0` | زمان ثبت |
 
 ```sql
+ALTER TABLE consent_audit_logs ADD CONSTRAINT fk_consent_inbound_provider
+  FOREIGN KEY (provider_id) REFERENCES sms_providers (provider_id);
+ALTER TABLE consent_audit_logs ADD CONSTRAINT ck_consent_inbound_keyword CHECK (
+  (inbound_channel IS NULL AND keyword_normalized IS NULL AND provider_id IS NULL AND raw_inbound_id IS NULL)
+  OR (inbound_channel IS NOT DISTINCT FROM 'INBOUND_KEYWORD'
+      AND source = 'PROVIDER_SIGNAL' AND event_type = 'OPT_OUT'
+      AND keyword_normalized IS NOT DISTINCT FROM 'لغو11'
+      AND provider_id IS NOT NULL AND raw_inbound_id IS NOT NULL
+      AND btrim(raw_inbound_id) <> '')
+);
 CREATE UNIQUE INDEX ux_consent_audit_event_key ON consent_audit_logs (source_event_key);
 CREATE INDEX ix_consent_audit_contact_time ON consent_audit_logs (contact_id, occurred_at DESC, consent_event_id DESC);
 ```
 
 `BR-CRM-204` درج رخداد رضایت و به‌روزرسانی وضعیت جاری در یک تراکنش با قفل `contacts` انجام می‌شوند. ترتیب رخداد بر `occurred_at` است. در زمان برابر لغو دریافت بر فعال‌سازی اولویت دارد. رخداد دیررس برای حسابرسی ثبت می‌شود و رضایت جدیدتر را برنمی‌گرداند. وضعیت تبلیغاتی در OTP خوانده نمی‌شود.
+
+در پل Poller-First، لغو معتبر `لغو11` و گونه‌های نرمال‌شدنی آن، با `source = PROVIDER_SIGNAL`، `inbound_channel = INBOUND_KEYWORD`، `keyword_normalized = 'لغو11'`، `provider_id` و `raw_inbound_id` ثبت می‌شود. poller و ورودی احرازشدهٔ همان ارائه‌دهنده برای یک شناسهٔ ورودی از `source_event_key` مشترک مشتق از هویت حساب، خط و رویداد استفاده می‌کنند. متن خام، شماره و payload ارائه‌دهنده در این فراداده ذخیره نمی‌شوند. [SPEC-04B](04-module-campaigns-cost-spec.md)
 
 
 ### 3.2. کمپین و گیرندگان
@@ -335,6 +353,10 @@ CREATE INDEX ix_consent_audit_contact_time ON consent_audit_logs (contact_id, oc
 | `timezone` | `TEXT` | `N` | `Asia/Tehran` | فقط Asia/Tehran | `I0` | زمان محلی سیاست |
 | `scheduled_at` | `TIMESTAMPTZ` | `Y` | — | از SCHEDULED به بعد لازم، به‌جز DRAFT لغوشده | `I0` | زمان انتشار |
 | `budget_cap_irr` | `BIGINT` | `N` | — | >= 0 | `I0` | سقف بودجه |
+| `exclude_known_blacklisted` | `BOOLEAN` | `N` | `TRUE` | false با تأیید هشدار همان revision | `I0` | پیش‌فرض WARN_AND_OPTIONAL_SKIP |
+| `override_frequency_cap` | `BOOLEAN` | `N` | `FALSE` | true فقط با مجوز PLATFORM_ADMIN | `I0` | استثنای سقف تکرار |
+| `override_reason` | `TEXT` | `Y` | — | در حالت override، حداقل 10 نویسه پس از trim | `P2` | علت ممیزی، دسترسی کنترل‌شده |
+| `attach_opaque_click_token` | `BOOLEAN` | `N` | `FALSE` | true فقط با مقصد First-Party مجاز | `I0` | opt-in سطح کمپین |
 | `snapshot_revision` | `INTEGER` | `N` | `0` | >= 0، بعد از انتشار ثابت | `I0` | نسخهٔ تصویر و متن تأییدشدنی |
 | `snapshot_at` | `TIMESTAMPTZ` | `Y` | — | نسخهٔ آماده نیازمند زمان تثبیت است | `I0` | زمان مرجع برای تحلیل |
 | `snapshot_recipient_count` | `INTEGER` | `Y` | — | >= 0 و هم‌تهی با snapshot_at | `I0` | تعداد ثابت |
@@ -360,10 +382,15 @@ CREATE INDEX ix_consent_audit_contact_time ON consent_audit_logs (contact_id, oc
 ```sql
 ALTER TABLE campaigns ADD CONSTRAINT ck_campaign_promo CHECK (line_type = 'PROMOTIONAL' AND ((line_id IS NULL) = (provider_id IS NULL)));
 ALTER TABLE campaigns ADD CONSTRAINT fk_campaign_line FOREIGN KEY (provider_id, line_id, line_type) REFERENCES sms_sender_lines (provider_id, line_id, line_type);
+ALTER TABLE campaigns ADD CONSTRAINT ck_campaign_frequency_override_reason CHECK (
+  NOT override_frequency_cap OR (override_reason IS NOT NULL AND char_length(btrim(override_reason)) >= 10)
+);
 CREATE INDEX ix_campaigns_due ON campaigns (next_run_at, campaign_id) WHERE deleted_at IS NULL AND status IN ('SCHEDULED', 'PAUSED') AND next_run_at IS NOT NULL;
 CREATE INDEX ix_campaigns_segment ON campaigns (segment_id, created_at DESC);
 CREATE INDEX ix_campaigns_active_status ON campaigns (status, updated_at DESC) WHERE deleted_at IS NULL;
 ```
+
+تغییر این کنترل‌ها پیش از release به revision جدید و بی‌اعتبارکردن تأیید قبلی نیاز دارد. `CAMPAIGN_MANAGER` یا `PLATFORM_ADMIN` برای `exclude_known_blacklisted=false` باید پیش از launch هشدار شامل `known_blacklisted_count` و هدررفت برآوردی `IRR` را برای همان revision صریحاً تأیید کنند. فرایند فریز شمار و هدررفت را در payload مجاز `audit_logs` با کلید کمپین و `snapshot_revision` ثبت می‌کند. launch تأیید صریح هشدار را همراه همان نسخه و عامل ممیزی می‌کند. تغییر هشدار قبل از release به revision و تأیید تازه نیاز دارد. فقط `PLATFORM_ADMIN` استثنای سقف تکرار را فعال می‌کند. این کنترل‌ها رضایت بازاریابی، ساعات سکوت، بودجه یا موجودی را دور نمی‌زنند. مقصد و اجازهٔ توکن هنگام تغییر کمپین و هنگام ایجاد/انتشار نگاشت دوباره کنترل می‌شوند. [SPEC-04B](04-module-campaigns-cost-spec.md)، [SPEC-04D](04-module-shortlink-analytics-spec.md)
 
 #### `campaign_recipients`
 
@@ -406,6 +433,18 @@ CREATE INDEX ix_campaign_recipients_recent ON campaign_recipients (contact_id, d
 
 ### 3.3. پیوند کوتاه و کلیک
 
+#### `first_party_tracking_domains`
+
+رجیستری داخلی مقصدهای تحت مالکیت سازمان برای Self-Hosted Matomo، جدا از فهرست مقصدهای عمومی مجاز. حجم ۱۲ماهه تابع دامنه‌های مصوب است و با شمار گیرندگان رشد نمی‌کند. بدون partition، با حفظ رکورد غیرفعال و ممیزی تغییرات در `audit_logs`.
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `host` | `VARCHAR(253) COLLATE "C"` | `N` | — | PK، DNS ASCII lowercase، بدون wildcard، پورت یا نقطهٔ پایانی | `I0` | تطبیق دقیق نام دامنه |
+| `is_active` | `BOOLEAN` | `N` | `FALSE` | true پس از تأیید مالکیت و مسیر landing | `I0` | اجازهٔ opt-in |
+| `updated_at` | `TIMESTAMPTZ` | `N` | `now()` | ثبت تغییر فعال‌بودن | `I0` | زمان آخرین تغییر |
+
+`PRIMARY KEY (host)` شاخص یکتای این جدول است. Core نام را پس از parse و تبدیل IDNA به DNS ASCII کوچک و بدون نقطهٔ انتهایی اعتبارسنجی می‌کند و IP literal را رد می‌کند. host باید در مقصد مجاز HTTPS و با مسیر تأییدشده طبق `SPEC-04D` تطبیق داشته باشد. فقط `PLATFORM_ADMIN` مجاز به تغییر ممیزی‌شدهٔ رجیستری است. Edge به رجیستری تراکنشی دسترسی ندارد.
+
 #### `short_links`
 
 ذخیره‌سازی نگاشت داخلی `LNK`، یک کد برای هر گیرندهٔ کمپین پیونددار. حجم ۱۲ماهه `1,200,000` سطر، حدود `614.4 MB` heap. نگهداری `RET-LNK`، کد هیچ‌وقت واگذار مجدد نمی‌شود.
@@ -418,7 +457,7 @@ CREATE INDEX ix_campaign_recipients_recent ON campaign_recipients (contact_id, d
 | `contact_id` | `UUID` | `Y` | — | FK مرکب گیرنده، NULL فقط پس از پاک‌سازی انتساب | `P1` | مخاطب داخلی |
 | `destination_url` | `TEXT` | `Y` | — | HTTPS allowlist، ≤ 2048 بایت، بدون PII و NULL پس از پاک‌سازی | `E0` | مقصد تأییدشده |
 | `utm_params` | `JSONB` | `N` | `'{}'::jsonb` | شیء allowlist سطح کمپین | `E0` | برچسب مقصد |
-| `opaque_click_token` | `BYTEA` | `Y` | — | UNIQUE در حالت پر، 32 بایت تصادفی | `P1` | توکن اختیاری صرفاً داخلی |
+| `opaque_click_token` | `VARCHAR(32) COLLATE "C"` | `Y` | — | الگوی ^[A-Za-z0-9_-]{32}$، یکتا در حالت پر | `P1` | توکن انتساب اختیاری و مستقل از هویت |
 | `projection_revision` | `BIGINT` | `N` | `1` | > 0 | `I0` | نسخهٔ یکنواخت انتشار |
 | `created_at` | `TIMESTAMPTZ` | `N` | `now()` | ثابت | `I0` | رزرو |
 | `activated_at` | `TIMESTAMPTZ` | `Y` | — | >= created_at | `I0` | فعال‌سازی |
@@ -435,11 +474,13 @@ ALTER TABLE short_links ADD CONSTRAINT ck_short_links_redaction CHECK (
 );
 CREATE UNIQUE INDEX ux_short_links_recipient ON short_links (campaign_recipient_id);
 CREATE UNIQUE INDEX ux_short_links_attribution ON short_links (short_code, campaign_id, campaign_recipient_id, contact_id);
+ALTER TABLE short_links ADD CONSTRAINT ck_short_links_opaque_click_token
+  CHECK (opaque_click_token IS NULL OR opaque_click_token ~ '^[A-Za-z0-9_-]{32}$');
 CREATE UNIQUE INDEX ux_short_links_token ON short_links (opaque_click_token) WHERE opaque_click_token IS NOT NULL;
 CREATE INDEX ix_short_links_expiry ON short_links (expires_at, short_code) WHERE revoked_at IS NULL AND expires_at IS NOT NULL;
 ```
 
-`BR-LNK-201` در برخورد یکتایی کد، درج مجدد با نمونهٔ مستقل تصادفی انجام می‌شود. رقابت برای همان گیرنده با خواندن کد ثابت حل می‌شود. `utm_source=sms`، `utm_medium=campaign` و برچسب‌های `utm_campaign`/`utm_content` حداکثر 80 نویسهٔ ASCII از رجیستری کمپین دارند. مقصد پس از parse شامل host و مسیر تأییدشده و query مجاز است. شناسهٔ گیرنده، شماره، نام، ایمیل، توکن داخلی و کد اختصاصی در `Location` و رویداد پایین‌دست قرار نمی‌گیرند. `opaque_click_token` در MVP پیش‌فرض NULL دارد. پس از انقضا یا ابطال و قطع همهٔ کلیک‌های نگه‌داری‌شده، نگاشت داخلی پاک می‌شود و کد در سطر فاقد پروفایل رزرو می‌ماند. فعال‌سازی دوبارهٔ سطر پاک‌شده ممنوع است.
+`BR-LNK-201` در برخورد یکتایی کد، درج مجدد با نمونهٔ مستقل تصادفی انجام می‌شود. رقابت برای همان گیرنده با خواندن کد ثابت حل می‌شود. `utm_source=sms`، `utm_medium=campaign` و برچسب‌های `utm_campaign`/`utm_content` حداکثر 80 نویسهٔ ASCII از رجیستری کمپین دارند. مقصد پس از parse شامل host و مسیر تأییدشده و query مجاز است. شناسهٔ گیرنده، شماره، نام، ایمیل و کد اختصاصی در `Location` یا رویداد پایین‌دست قرار نمی‌گیرند. `opaque_click_token` پیش‌فرض NULL دارد و فقط با `campaigns.attach_opaque_click_token = TRUE`، مقصد مجاز HTTPS و host فعال در `first_party_tracking_domains` تولید می‌شود. این نسخه `24` بایت CSPRNG را به Base64url بدون padding و دقیقاً `32` نویسه تبدیل می‌کند. مقدار غیرترتیبی، غیرقابل معکوس و مستقل از کد/هویت است. نگاشت هویت فقط داخل دفتر دست‌اول و دادهٔ انتساب داخلی نگهداری می‌شود. توکن فقط از مسیر `sms_cid` در `Location` به landing مجاز می‌رسد و وارد `destination_url`، UTM، لاگ یا Matomo/GA4 نمی‌شود. تعداد بایت نمونهٔ پیشین `BR-LNK-020` در `SPEC-04D` برای همسان‌سازی با این عرض ثبت می‌شود. پس از انقضا یا ابطال و قطع همهٔ کلیک‌های نگه‌داری‌شده، نگاشت داخلی پاک می‌شود و کد در سطر فاقد پروفایل رزرو می‌ماند. فعال‌سازی دوبارهٔ سطر پاک‌شده ممنوع است.
 
 #### `click_events`
 
@@ -487,15 +528,20 @@ CREATE INDEX ix_click_events_contact_time ON click_events (contact_id, clicked_a
 | `short_code` | `VARCHAR(8) COLLATE "C"` | `N` | — | PK، ^[0-9A-Za-z]{6,8}$ | `E0` | کلید تصادفی resolve |
 | `destination_url` | `TEXT` | `N` | — | HTTPS مجاز با سقف 2048 بایت | `E0` | مقصد پالایش‌شده |
 | `utm_params` | `JSONB` | `N` | `'{}'::jsonb` | فقط برچسب کمپین | `E0` | فیلدهای allowlist |
+| `opaque_click_token` | `VARCHAR(32) COLLATE "C"` | `Y` | — | الگوی ^[A-Za-z0-9_-]{32}$، فقط انتشار opt-in معتبر | `P1` | توکن غیرقابل معکوس بدون شناسه یا پروفایل |
 | `expires_at` | `TIMESTAMPTZ` | `Y` | — | شرط اعتبار cache | `E0` | انقضا |
 | `is_active` | `BOOLEAN` | `N` | `false` | true فقط پس از تأیید و انتشار | `I0` | ابطال با false |
 | `projection_revision` | `BIGINT` | `N` | — | > 0، افزایش یکنواخت | `I0` | نسخه برای CAS |
 
 ```sql
+ALTER TABLE edge_short_links ADD CONSTRAINT ck_edge_short_links_opaque_click_token
+  CHECK (opaque_click_token IS NULL OR opaque_click_token ~ '^[A-Za-z0-9_-]{32}$');
 CREATE INDEX ix_edge_short_links_expiry ON edge_short_links (expires_at) WHERE expires_at IS NOT NULL;
 ```
 
 `BR-LNK-203` ناشر فقط فیلدهای این جدول را از رکورد تأییدشده می‌سازد. upsert تنها با revision جدیدتر مجاز است. مسیر Edge به DB تراکنشی دسترسی ندارد. publisher آماده بودن mapping در Edge را پیش از release ثبت می‌کند. انقضای لینک بدون استعلام CRM قابل تشخیص است.
+
+ناشر، opt-in و allowlist را با ترتیب revision منتشر می‌کند. هنگام غیرفعال‌کردن flag یا host، توکن‌های projection با revision جدید تهی می‌شوند و cache مربوط invalidate می‌شود. عملیات ابطال فقط پس از رسید اعمال در لبه تکمیل می‌شود و پیام انتشار قدیمی اجازهٔ بازگرداندن توکن را ندارد. Edge برای افزودن `sms_cid` همیشه مقدار جاری view را با lookup کران‌دار از PostgreSQL لبه احراز می‌کند. اگر بررسی جاری در دسترس نباشد، نگاشت معتبر cache با UTM سطح کمپین و بدون `sms_cid` کار می‌کند. landing پیش از مصرف، فعال‌بودن مقصد را مستقل کنترل می‌کند.
 
 #### `v_edge_short_links`
 
@@ -506,11 +552,12 @@ CREATE INDEX ix_edge_short_links_expiry ON edge_short_links (expires_at) WHERE e
 | `short_code` | `VARCHAR(8) COLLATE "C"` | `N` | — | از PK پایه، غیرترتیبی | `E0` | کلید resolve |
 | `destination_url` | `TEXT` | `N` | — | allowlist مقصد | `E0` | نشانی پایه |
 | `utm_params` | `JSONB` | `N` | — | فقط UTM مجاز | `E0` | متادیتای کمپین |
+| `opaque_click_token` | `VARCHAR(32) COLLATE "C"` | `Y` | — | فقط از projection مجاز و فعال | `P1` | توکن اختیاری بدون شناسهٔ مخاطب |
 | `expires_at` | `TIMESTAMPTZ` | `Y` | — | در lookup با زمان فعلی مقایسه می‌شود | `E0` | انقضا |
 
 ```sql
 CREATE VIEW v_edge_short_links WITH (security_barrier = true) AS
-SELECT short_code, destination_url, utm_params, expires_at
+SELECT short_code, destination_url, utm_params, opaque_click_token, expires_at
 FROM edge_short_links
 WHERE is_active;
 REVOKE ALL ON edge_short_links FROM PUBLIC, edge_redirector;
@@ -518,7 +565,7 @@ REVOKE ALL ON v_edge_short_links FROM PUBLIC, edge_redirector;
 GRANT SELECT ON v_edge_short_links TO edge_redirector;
 ```
 
-مالک view نقش اختصاصیِ غیرقابل ورود با `SELECT` روی جدول پایه است. `edge_redirector` تنها حق `SELECT` روی view دارد و عضویت ارثی در نقش مالک یا writer ندارد. query با `WHERE short_code = $1` روی PK پایه اجرا می‌شود. رکورد معتبر `302`، رکورد یافت‌نشده `404`، رکورد فعالِ منقضی `410` و عدم دسترسی به مخزن و cache معتبر `503` می‌دهد. شکل view و cache هیچ ستون پروفایل، شناسهٔ مخاطب یا گیرنده، توکن انتساب یا IP ندارد.
+مالک view نقش اختصاصیِ غیرقابل ورود با `SELECT` روی جدول پایه است. `edge_redirector` تنها حق `SELECT` روی view دارد و عضویت ارثی در نقش مالک یا writer ندارد. query با `WHERE short_code = $1` روی PK پایه اجرا می‌شود. رکورد معتبر `302`، رکورد یافت‌نشده `404`، رکورد فعالِ منقضی `410` و عدم دسترسی به مخزن و cache معتبر `503` می‌دهد. شکل view و cache هیچ ستون پروفایل، شناسهٔ مخاطب یا گیرنده، شماره، نام، ایمیل یا IP ندارد. توکن مستعار فقط در view و خارج از UTM عرضه می‌شود و در cache ذخیره نمی‌شود.
 
 
 ### 3.4. ارائه‌دهنده و مسیر ارسال
@@ -965,12 +1012,19 @@ CREATE INDEX ix_ocr_templates_active ON ocr_table_templates (template_key, templ
 | `uploaded_by` | `UUID` | `N` | — | FK admin_users | `P1` | بارگذار |
 | `approved_by` | `UUID` | `Y` | — | FK admin_users، هم‌تهی با approved_revision | `P1` | عامل تأیید |
 | `committed_by` | `UUID` | `Y` | — | FK admin_users، هم‌تهی با committed_at | `P1` | عامل ثبت |
-| `committed_at` | `TIMESTAMPTZ` | `Y` | — | فقط COMPLETED، >= created_at | `I0` | مبدأ نگهداری تصویر |
+| `committed_at` | `TIMESTAMPTZ` | `Y` | — | فقط COMPLETED، >= created_at | `I0` | زمان ثبت اتمیک |
+| `purged_at` | `TIMESTAMPTZ` | `Y` | — | فقط پس از احراز نبود اصل و تمام مشتقات همهٔ منابع دسته | `I0` | رسید حذف فیزیکی دسته |
+| `purge_status` | `TEXT` | `Y` | — | NULL قبل از تصمیم نهایی، سپس PENDING، RETRYING، DEAD_LETTER یا PURGED | `I0` | وضعیت داخلی حذف، مستقل از status |
 | `failure_reason_code` | `VARCHAR(64)` | `Y` | — | کد استاندارد، بدون raw payload | `I0` | علت خطا |
 | `created_at` | `TIMESTAMPTZ` | `N` | `now()` | ثابت | `I0` | زمان ایجاد |
 | `updated_at` | `TIMESTAMPTZ` | `N` | `now()` | >= created_at | `I0` | آخرین تغییر |
 
 ```sql
+ALTER TABLE import_batches ADD CONSTRAINT ck_import_batches_purge CHECK (
+  (status IN ('COMPLETED', 'CANCELLED')) = (purge_status IS NOT NULL)
+  AND (purge_status IS NULL OR purge_status IN ('PENDING','RETRYING','DEAD_LETTER','PURGED'))
+  AND (purged_at IS NOT NULL) = (purge_status IS NOT DISTINCT FROM 'PURGED')
+);
 CREATE UNIQUE INDEX ux_import_batches_commit_key ON import_batches (commit_key) WHERE commit_key IS NOT NULL;
 CREATE INDEX ix_import_batches_active ON import_batches (status, updated_at, import_batch_id) WHERE status IN ('UPLOADED','PREPROCESSING','EXTRACTING','READY_FOR_REVIEW','COMMITTING');
 CREATE INDEX ix_import_batches_uploader ON import_batches (uploaded_by, created_at DESC);
@@ -991,7 +1045,7 @@ CREATE INDEX ix_import_batches_uploader ON import_batches (uploaded_by, created_
 | `derived_objects` | `JSONB` | `N` | `'[]'::jsonb` | آرایهٔ key/version خصوصی | `P2` | مشتقات و برش‌ها |
 | `content_type` | `VARCHAR(64)` | `N` | — | MIME از allowlist معتبر و محتوای بررسی‌شده | `I0` | نوع فایل |
 | `size_bytes` | `BIGINT` | `N` | — | > 0 و تا سقف ingest | `I0` | حجم اصل |
-| `purge_after_at` | `TIMESTAMPTZ` | `Y` | — | پس از commit یا سیاست مجزای دستهٔ ناکام تأییدشده | `I0` | موعد حذف |
+| `purge_after_at` | `TIMESTAMPTZ` | `Y` | — | موعد بدون تأخیر از تراکنش COMPLETED یا CANCELLED | `I0` | موعد حذف |
 | `purged_at` | `TIMESTAMPTZ` | `Y` | — | >= purge_after_at و تنها پس از موفقیت کامل | `I0` | رسید حذف |
 | `purge_error_code` | `VARCHAR(64)` | `Y` | — | کد بدون نام فایل یا محتوا | `I0` | خطای قابل تلاش مجدد |
 | `created_at` | `TIMESTAMPTZ` | `N` | `now()` | — | `I0` | زمان دریافت |
@@ -1122,7 +1176,7 @@ CREATE INDEX ix_audit_logs_retention ON audit_logs (created_at);
 | `otp:hour:app:{app}:{phone_hmac}` و `otp:day:app:{app}:{phone_hmac}` | ZSET متناظر برای override برنامه، حد عمومی تلفن جدا اعمال می‌شود. | `3600/86400 s` بر اساس پنجره. در صورت نبود override ایجاد نمی‌شوند. |
 | `otp:rps:{app}` | hash با `tokens_milli` و `refill_at_ms`، token bucket با نرخ و ظرفیت برابر `rps_limit` | `2 s` از آخرین درخواست مؤثر، refill در ساعت سرور و سقف ظرفیت پیکربندی‌شده. |
 | `otp:cb:{provider_id}` | hash با `state`، `failure_count`، `open_until_ms` و `probe_token` | تا پایان پنجرهٔ کنترل و مهلت probe. یک مالک `HALF_OPEN`. TTL و آستانه در تنظیم آداپتور مجزا ثبت می‌شوند. |
-| `sl:{short_code}` | رکورد JSON با `destination_url`، `utm_params`، `expires_at`، `cached_at` | حداکثر `60 s` از شروع lookup و همواره محدود به زمان واقعی انقضای لینک. تعطیلی Redis از طریق خواندن نمای لبه با سقف اتصال پوشش داده می‌شود. |
+| `sl:{short_code}` | رکورد JSON با `destination_url`، `utm_params`، `expires_at`، `cached_at` و نشان بولی `token_lookup_required` برای نگاشت opt-in. مقدار توکن در cache ذخیره نمی‌شود | حداکثر `60 s` از شروع lookup و همواره محدود به زمان واقعی انقضای لینک. تعطیلی Redis از طریق خواندن نمای لبه با سقف اتصال پوشش داده می‌شود. |
 
 `DM-ASM-02` [ASSUMPTION - Pending Supervisor Confirmation] TTL ضبط کلید OTP `24 h` و TTL رزرو اولیه حداکثر `30 s` است. توکن‌باکت `2 s` و TTL لبه `60 s` نقطهٔ شروع آزمون هستند. مدت اعتبار OTP از قرارداد برنامه و محدودیت ارائه‌دهنده به دست می‌آید و هرگز از TTL تکرارپذیری بیشتر نیست. کلید شماره فقط HMAC با کلید خارج Redis است.
 
@@ -1248,8 +1302,8 @@ stateDiagram-v2
 | `BR-OTP-212` | `QUEUED` | `envelope_lost` | `FAILED` | پوشش پیش از ارسال در دسترس نیست | ثبت خطا بدون تماس |
 | `BR-OTP-213` | `QUEUED`، `DISPATCHING`، `FAILOVER_ATTEMPTING` | `expire` | `EXPIRED` | پایان مهلت و عدم ارسال نامعلوم در جریان. اگر پذیرش نامعلوم مانده، مسیر انتظار DLR اعمال می‌شود. | منع تماس تازه، حفظ شواهد مالی |
 | `BR-OTP-214` | `DISPATCHING`، `FAILOVER_ATTEMPTING` | `accepted` | `ACCEPTED_BY_PROVIDER` | پذیرش قطعی دست‌کم یک تلاش به‌طور معتبر | تثبیت اولین مرجع قطعی ثبت‌شده و ادامهٔ تطبیق هر تلاش |
-| `BR-OTP-215` | `DISPATCHING` | `choose_secondary` | `FAILOVER_ATTEMPTING` | عدم پذیرش قطعی ناشی از connect/TLS/DNS failure، `INSUFFICIENT_CREDIT`، `PROVIDER_UNAVAILABLE` قطعی یا مدار باز. همچنین ابهام حل‌نشده با `FAILOVER_ON_AMBIGUOUS_TIMEOUT` پس از check ممکن. پترن و پوشش معتبر، فقط یک تلاش ثانویه. | claim کوشش ثانویه و ارسال همان کد برنامه، بدون مصرف دوبارهٔ سهمیه |
-| `BR-OTP-216` | `DISPATCHING` | `hold_or_unavailable` | `AMBIGUOUS_PENDING_DLR` | نتیجهٔ read timeout بیش از `3 s` یا `HTTP 5xx` پس از استعلام ممکن نامعلوم است و سیاست hold یا مسیر جایگزین غیرقابل استفاده است | نشان `ambiguous_duplicate_risk=true` در تلاش، زمان‌بندی تطبیق |
+| `BR-OTP-215` | `DISPATCHING` | `choose_secondary` | `FAILOVER_ATTEMPTING` | عدم پذیرش قطعی ناشی از connect/TLS/DNS failure، `INSUFFICIENT_CREDIT`، `PROVIDER_UNAVAILABLE` قطعی، مدار باز یا `RATE_LIMITED` با شاهد قطعی عدم ورود به صف. همچنین ابهام حل‌نشده با `FAILOVER_ON_AMBIGUOUS_TIMEOUT` پس از check ممکن. پترن و پوشش معتبر، فقط یک تلاش ثانویه. | claim کوشش ثانویه و ارسال همان کد برنامه، بدون مصرف دوبارهٔ سهمیه |
+| `BR-OTP-216` | `DISPATCHING` | `hold_or_unavailable` | `AMBIGUOUS_PENDING_DLR` | نتیجهٔ read timeout بیش از `3 s`، `HTTP 5xx` یا `RATE_LIMITED` با پذیرش نامعلوم پس از استعلام ممکن همچنان نامعلوم است و سیاست hold یا مسیر جایگزین غیرقابل استفاده است | نشان `ambiguous_duplicate_risk=true` در تلاش، زمان‌بندی تطبیق |
 | `BR-OTP-217` | `DISPATCHING` | `terminal_rejection` | `FAILED` | `INVALID_RECIPIENT` یا `TEMPLATE_NOT_APPROVED`، یا رد قطعی و نبود مسیر مجاز | ثبت نتیجه و صفر ارسال ثانویه برای دو خطای نهایی |
 | `BR-OTP-218` | `FAILOVER_ATTEMPTING` | `unresolved` | `AMBIGUOUS_PENDING_DLR` | هیچ پذیرش قطعی و دست‌کم یک تلاش نامعلوم | علامت‌گذاری ریسک روی هر تلاش مبهم و poll جداگانه |
 | `BR-OTP-219` | `FAILOVER_ATTEMPTING` | `both_rejected` | `FAILED` | هر دو تلاش بدون پذیرش و نتیجه قطعی | منع تلاش سوم |
@@ -1290,10 +1344,10 @@ stateDiagram-v2
 | `BR-OCR-212` | `PREPROCESSING` | `preprocess_ready` | `EXTRACTING` | برش یا وضعیت خطای هر تصویر معلوم و دست‌کم یک منبع قابل پردازش | اجرای OCR ستون‌محور و صحه‌گذاری قرارداد |
 | `BR-OCR-213` | `EXTRACTING` | `staging_ready` | `READY_FOR_REVIEW` | نتیجهٔ هر کار پردازش یا علت خطا ثبت شده و ردیف موقت قابل بازبینی موجود است | ثبت اعتبارسنجی، ردیف‌های staged و شمارش |
 | `BR-OCR-214` | `PREPROCESSING`، `EXTRACTING` | `exhausted` | `FAILED` | خطای نهایی یا اتمام retry و نبود خروجی قابل بازبینی | ثبت علت بدون تغییر contacts |
-| `BR-OCR-215` | `UPLOADED`، `PREPROCESSING`، `EXTRACTING`، `READY_FOR_REVIEW` | `cancel` | `CANCELLED` | مجوز و عدم claim ثبت | جلوگیری از commit، رد نتیجهٔ دیررس worker |
+| `BR-OCR-215` | `UPLOADED`، `PREPROCESSING`، `EXTRACTING`، `READY_FOR_REVIEW` | `cancel` | `CANCELLED` | مجوز و عدم claim ثبت | جلوگیری از commit، رد نتیجهٔ دیررس worker، مسدودکردن preview و due کردن purge |
 | `BR-OCR-216` | `READY_FOR_REVIEW` | `approve` | `COMMITTING` | بازبین مجاز، نسخهٔ دسته و ردیف‌ها برابر، تصمیم انسانی صریح، merge policy و کلید یکتا | ثبت مجوز و رزرو commit |
 | `BR-OCR-217` | `COMMITTING` | `stale_review` | `READY_FOR_REVIEW` | نسخهٔ پروفایل، شماره یا قاعدهٔ اعتبارسنجی تغییر کرده | rollback همهٔ تغییرات تماس، ابطال نسخهٔ تأیید و ثبت درخواست بازبینی جدید |
-| `BR-OCR-218` | `COMMITTING` | `atomic_commit` | `COMPLETED` | شماره، شهر، تکرار و نسخه در تراکنش معتبر و همان commit_key فعال | اعمال `SKIP_EXISTING`، `FILL_EMPTY_ONLY` یا `OVERWRITE_WITH_NEW`، ثبت منشأ و زمان حذف تصویر |
+| `BR-OCR-218` | `COMMITTING` | `atomic_commit` | `COMPLETED` | شماره، شهر، تکرار و نسخه در تراکنش معتبر و همان commit_key فعال | اعمال `SKIP_EXISTING`، `FILL_EMPTY_ONLY` یا `OVERWRITE_WITH_NEW`، ثبت منشأ، مسدودکردن preview و due کردن purge |
 | `BR-OCR-219` | `COMMITTING` | `unrecoverable` | `FAILED` | خطای نهایی و rollback قطعی | ثبت علت، صفر تغییر جزئی در جدول contacts |
 
 برای `COMMITTING`، نتیجهٔ قطعی با `commit_key` بازیابی می‌شود. retry پس از خرابی فرایند همان claim و revision را می‌خواند. `CANCELLED → COMMITTING`، ثبت قبل از `APPROVED` و جایگزینی بازبینی به‌وسیلهٔ خروجی دیررس OCR ممنوع است. تغییر رضایت تبلیغاتی، شناسهٔ شمارهٔ تماس موجود یا دادهٔ مالکیت در ادغام OCR مجاز نیست.
@@ -1321,7 +1375,7 @@ FOR VALUES FROM ('2027-01-01T00:00:00Z') TO ('2027-02-01T00:00:00Z');
 
 ### ماتریس نگهداری
 
-`DM-ASM-03` [ASSUMPTION - Pending Supervisor Confirmation] افق‌های زیر مبنای برنامه‌ریزی‌اند و به تأیید مالک داده و `SPEC-05` نیاز دارند. بازهٔ `RET-OCR` برای تصویر موفق، `30–90 d` پس از commit است.
+`DM-ASM-03` [ASSUMPTION - Pending Supervisor Confirmation] افق‌های زیر مبنای برنامه‌ریزی‌اند و به تأیید مالک داده و `SPEC-05` نیاز دارند. سیاست فوری تصویر در `RET-OCR` طبق رأی سرپرست و `ADR-007` اعمال می‌شود.
 
 | Policy | داده و پنجرهٔ پیشنهادی | حذف یا بایگانی و محدودیت |
 | --- | --- | --- |
@@ -1332,11 +1386,13 @@ FOR VALUES FROM ('2027-01-01T00:00:00Z') TO ('2027-02-01T00:00:00Z');
 | `RET-OTP` | جزئیات با شماره تا `90 d` بر اساس `created_at`. HMAC تکرارپذیری تا `idempotency_expires_at` | پارتیشن جزئیات و HMAC فعال در موعد حذف می‌شوند. شناسهٔ مالی و کوشش‌ها بدون شماره تا `RET-FIN` حفظ می‌شوند. پوشش OTP تا `expires_at` یا پایان تصمیم ارسال، هرکدام زودتر است، باقی می‌ماند. |
 | `RET-DLR` | گزارش نرمال تا `12 months` بر اساس `received_at` | payload خام ذخیره نمی‌شود. واقعیت مالی قبل از purge به دفتر منتقل می‌شود. DLR نامنتسب نیازمند تعیین تکلیف است. |
 | `RET-FIN` | اقلام مالی و حداقل مرجع نسخه و کوشش `7 years` | دفتر تغییرناپذیر، بایگانی سرد رمزگذاری‌شده پس از `12 months`. |
-| `RET-OCR` | اصل و مشتقات MinIO پیش‌فرض `60 d` از commit در بازهٔ `30–90 d`. دادهٔ خام staging و ویرایش‌ها `90 d` پس از خاتمهٔ دسته | purge اصل و مشتقات با key/version و ثبت `purged_at`. فرادادهٔ بدون محتوای OCR برای منشأ حفظ می‌شود. پاک‌سازی تصویر دستهٔ ناموفق/لغوشده تابع سیاست مستقلی است که نیاز به تأیید دارد. |
+| `RET-OCR` | `IMMEDIATE_POST_COMMIT_PURGE` برای اصل و تمام مشتقات MinIO در `COMPLETED` یا `CANCELLED`. TTL ایمنی `7 d` فقط برای `UPLOADED` یا `READY_FOR_REVIEW` رهاشده. دادهٔ خام staging و ویرایش‌ها `90 d` پس از خاتمهٔ دسته | حذف فیزیکی نسخه‌ها و ثبت `purged_at` پس از احراز. فرادادهٔ بدون محتوای OCR برای منشأ حفظ می‌شود. |
 | `RET-OPS` | فرادادهٔ outbox نهایی تا `30 d` از تحویل یا dead-letter | purge پس از ثبت وضعیت، پایان پنجرهٔ بازپخش و کنترل عدم نیاز به مرجع. |
 | `RET-AUDIT` | حسابرسی مدیریت تا `36 months` | فقط‌افزودنی با حداقل شناسه و کد. حذف فیزیکی بنا به مصوبه تحت نقش نگهداری. |
 
-`BR-OCR-230` job پاک‌سازی با claim شناسهٔ تصویر، `purge_after_at <= now()` و بررسی hold عمل می‌کند. ابتدا اصل و مشتقات در MinIO خصوصی با key و version حذف می‌شوند. موفقیت همهٔ حذف‌ها و استعلام عدم دسترسی شرط ثبت `purged_at` و تهی‌کردن کلیدهاست. retry برای شیء از پیش حذف‌شده موفق محسوب می‌شود. نسخه‌ها و backup با زمان‌بندی سازمان کنترل می‌شوند و مسیر عمومی یا egress خارجی ندارند.
+`BR-OCR-230` تراکنش `COMPLETED` یا `CANCELLED` در دسته، `purge_status=PENDING` و برای تمام منابع `purge_after_at` را برابر زمان تصمیم نهایی ثبت می‌کند. همان تراکنش preview را مسدود و کار را بدون مهلت نگهداری از outbox آماده می‌کند. TTL ایمنی `7 d` از آخرین فعالیت فقط برای `UPLOADED` یا `READY_FOR_REVIEW` (مرحلهٔ کسب‌وکاری `STAGED`) است. کار ایمنی زیر قفل دسته، وضعیت و زمان و نبود claim فعال را دوباره کنترل می‌کند، سپس از گذار موجود `CANCELLED` استفاده می‌کند.
+
+worker حذف، اصل، مشتقات، نسخه‌ها، فایل‌های موقت و upload ناتمام متعلق به دسته را با شناسهٔ دقیق حذف می‌کند. موفقیت یا نبود اثبات‌شدهٔ هر شیء امکان retry تکرارپذیر را می‌دهد. پس از احراز نبود تمام نسخه‌ها، کلیدهای شیء پاک و `purged_at` هر منبع و سپس دسته ثبت می‌شود. شکست موقت با `RETRYING` و پس از اتمام retry با `DEAD_LETTER` و کد علت پوشیده ثبت می‌شود. replay مجاز همان کار را تکرار می‌کند. در MinIO سالم هدف حذف `<=60 s` است. عکس و مشتقات وارد backup یا replica ماندگار نمی‌شوند. [SPEC-04E](04-module-ocr-ingestion-spec.md)، [SPEC-05](05-nfr-scale-security-compliance.md)
 
 ## 7. راستی‌آزمایی و پرسش‌های باز
 
@@ -1352,8 +1408,8 @@ FOR VALUES FROM ('2027-01-01T00:00:00Z') TO ('2027-02-01T00:00:00Z');
 | ID | پرسش باز |
 | --- | --- |
 | `DM-OQ-01` | حجم و دوره‌های `DM-ASM-01` تا `DM-ASM-03`، ظرفیت واقعی heap و شاخص، پنجرهٔ backup و hold باید تأیید شوند. |
-| `DM-OQ-02` | سیاست حذف سخت هویت، نگهداری شمارهٔ حذف‌شده و پاک‌سازی تصویر در دستهٔ ناموفق/لغوشده در انتظار تأیید مالک داده است. |
-| `DM-OQ-03` | امکان استعلام قطعی `local_id`، یکتایی مرجع پیام در حساب و مهلت هر ارائه‌دهنده با شواهد حساب واقعی تعیین می‌شوند. سقف اولیهٔ پیشنهادی fast check برابر `min(250 ms, remaining_budget)` است [ASSUMPTION - Pending Supervisor Confirmation]. |
+| `DM-OQ-02` | سیاست حذف سخت هویت، نگهداری شمارهٔ حذف‌شده و تعیین تکلیف تصویر در وضعیت `FAILED` در انتظار تأیید مالک داده است. |
+| `DM-OQ-03` | امکان استعلام قطعی `local_id`، یکتایی مرجع پیام در حساب و مهلت هر ارائه‌دهنده با شواهد حساب واقعی تعیین می‌شوند. بودجهٔ استعلام `min(remaining_budget, provider_cap_ms)` با پیش‌فرض `250 ms` در بازهٔ `250–500 ms` است. |
 | `DM-OQ-04` | سقف و override نرخ OTP، حدود AST و ورودی OCR، سازوکار ابطال فوری کش لبه، و SLA اعمال لغو تبلیغات در قراردادهای بعدی تکمیل می‌شوند. |
 
 آزمون‌های مهاجرت باید یکتایی میان پارتیشن‌ها، اتصال قیدهای مرکب، رد خط نامعتبر، منع UPDATE دفتر، و SELECT محدود لبه را در PostgreSQL 16 بررسی کنند. آزمون‌های رفتاری شامل replay هم‌زمان، DLR دیررس، اختلاف هزینهٔ دو provider، قطعهٔ مرزی و تعارض هم‌زمان بازبینی OCR در `SPEC-06` ردیابی می‌شوند.
