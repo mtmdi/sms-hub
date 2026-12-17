@@ -199,7 +199,7 @@
 
 `NFR-COMP-005` — خروجی `302` با `Cache-Control: no-store, no-cache, must-revalidate` و `Referrer-Policy: no-referrer` و UTM سطح کمپین است. استفادهٔ اختیاری `attach_opaque_click_token=false` پیش‌فرض دارد. پس از `CHORE-SPEC-SYNC`، `sms_cid` فقط برای allowlist internal first-party Matomo و به شکل تصادفی و غیرقابل معکوس در resolve مجاز است. مقصد ثالث `422 ERR-CMP-001` می‌گیرد. raw phone، نام، ایمیل، `contact_id` و حتی `sms_cid` در دادهٔ ارسالی Matomo/GA4 وجود ندارند. `raw_clicks`، `verified_human_clicks` و `unique_human_clickers` جدا می‌مانند. آزمایش contract و packet trace باید ۰ دادهٔ ممنوع ثبت کند.
 
-`NFR-COMP-006` — `IMMEDIATE_POST_COMMIT_PURGE` برای `DBEAVER_GRID_12COL` از همان commit نهایی `COMPLETED/CANCELLED`، `purge_after_at` را due و preview را مسدود می‌کند. تلاش اولیه بدون تأخیر نگهداری آغاز می‌شود. هدف تکمیل در MinIO سالم `<=60 s` است. حذف اصل، مشتقات و همهٔ versionها با نبود backup/replica عکس شرط success است. نشان `purged_at` پس از اثبات نبود همهٔ نسخه‌ها ثبت می‌شود. شکست delete، DLQ منطقی با audit/کد پوشیده و replay مجاز دارد. `410 ERR-OCR-005` نتیجهٔ purge تأییدشده است. اجرای drill و فهرست نسخه‌ها شرط پذیرش‌اند.
+`NFR-COMP-006` — `IMMEDIATE_POST_COMMIT_PURGE` برای `DBEAVER_GRID_12COL` از همان commit نهایی `COMPLETED/CANCELLED/FAILED`، `purge_after_at` را due و preview را مسدود می‌کند. تلاش اولیه بدون تأخیر نگهداری آغاز می‌شود. هدف تکمیل در MinIO سالم `<=60 s` است. حذف اصل، مشتقات و همهٔ versionها با نبود backup/replica عکس شرط success است. نشان `purged_at` پس از اثبات نبود همهٔ نسخه‌ها ثبت می‌شود. شکست delete، DLQ منطقی با audit/کد پوشیده و replay مجاز دارد. `410 ERR-OCR-005` نتیجهٔ purge تأییدشده است. اجرای drill و فهرست نسخه‌ها شرط پذیرش‌اند.
 
 ### 7.1. شبکه و مرز اعتماد
 

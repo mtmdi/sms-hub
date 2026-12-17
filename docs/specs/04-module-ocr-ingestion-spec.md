@@ -40,7 +40,7 @@
 | `BR-OCR-019` | مرور کنارهم با `API-OCR-05/06/07`، ACL و `Cache-Control: no-store` انجام می‌شود. Core بایت تصویر را داخلی stream می‌کند و URL مستقیم MinIO یا presigned به مرورگر نمی‌دهد. UI شمارهٔ ردیف، مرجع سلول، مقدار خام، normalized، confidence، خطا و `conflict_diff` مجاز را نشان می‌دهد. کم‌اطمینانی زیر آستانهٔ مؤثر باید با بررسی سلول رفع یا مستند تأیید شود. هیچ `INVALID` یا خطای `ERROR` باز قابل تأیید نیست. |
 | `BR-OCR-020` | `API-OCR-09` فقط از `READY_FOR_REVIEW` با ETag، `review_revision`، `Idempotency-Key` و `merge_policy` مجاز است. `commit_key` و `approved_revision` قبل از اجرا claim می‌شوند. Core شماره، شناسهٔ ملی، نسخهٔ تماس و تعاریف سفارشی را در یک تراکنش با قفل‌های مرتب بازسنجی می‌کند. فقط ردیف APPROVED معتبر وارد می‌شود. تعارض تازه همهٔ اثرها را rollback و بازبینی تازه ایجاد می‌کند. تغییر رضایت بازاریابی یا شمارهٔ تماس موجود ممنوع است. |
 | `BR-OCR-021` | `SKIP_EXISTING` فقط NEW را درج می‌کند. `FILL_EMPTY_ONLY` فقط مقادیر تهی موجود را پر و `OVERWRITE_WITH_NEW` فقط مقادیر غیرتهی تأییدشده را جایگزین می‌کند. `source_type=IMAGE_OCR` و `source_batch_id` روی تماس واقعاً تغییرکرده ثبت می‌شوند. discard به گذار داخلی مجاز `CANCELLED` زیر همان قفل نیاز دارد و هیچ تماس را ثبت نمی‌کند. `SPEC-03` مسیر عمومی discard و فهرست batch ندارد. |
-| `BR-OCR-022` | سیاست `IMMEDIATE_POST_COMMIT_PURGE` برای `DBEAVER_GRID_12COL` موعد اصل و مشتقات را در تراکنش `COMPLETED` یا `CANCELLED` برابر زمان نهایی‌شدن تعیین می‌کند. بلافاصله preview بسته و purge اجرا می‌شود. حذف دقیق همهٔ نسخه‌ها، مشتقات، فایل موقت و upload ناتمامِ متعلق به batch و اثبات نبود آن‌ها، شرط `purged_at` است. خرابی MinIO purge را due، غیرقابل preview و قابل retry نگه می‌دارد. هیچ نگهداری برنامه‌ریزی‌شدهٔ بلندمدت برای اصل، کپی، replica یا backup عکس مجاز نیست. [MinIO Object Versioning](https://github.com/minio/minio/blob/master/docs/bucket/versioning/README.md) |
+| `BR-OCR-022` | سیاست `IMMEDIATE_POST_COMMIT_PURGE` برای `DBEAVER_GRID_12COL` موعد اصل و مشتقات را در تراکنش پایانی `COMPLETED`، `CANCELLED` یا `FAILED` برابر زمان نهایی‌شدن تعیین می‌کند. بلافاصله preview بسته و purge اجرا می‌شود. حذف دقیق همهٔ نسخه‌ها، مشتقات، فایل موقت و upload ناتمامِ متعلق به batch و اثبات نبود آن‌ها، شرط `purged_at` است. خرابی MinIO purge را due، غیرقابل preview و قابل retry نگه می‌دارد. هیچ نگهداری برنامه‌ریزی‌شدهٔ بلندمدت برای اصل، کپی، replica یا backup عکس مجاز نیست. [MinIO Object Versioning](https://github.com/minio/minio/blob/master/docs/bucket/versioning/README.md) |
 
 ### 2.1. نگاشت چپ‌به‌راست DBEAVER_GRID_12COL
 
@@ -73,7 +73,7 @@
 | در حال ثبت | `COMMITTING` | تأیید با `approved_revision`، قفل و `commit_key` |
 | `COMMITTED` | `COMPLETED` | commit اتمیک CRM و ثبت purge due |
 | `DISCARDED` | `CANCELLED` | لغو مجاز قبل از claim commit، بدون تغییر CRM و با purge due |
-| خطای نهایی | `FAILED` | پایان retry و نبود خروجی بازبینی، یا rollback قطعی ثبت |
+| خطای نهایی | `FAILED` | پایان retry و نبود خروجی بازبینی، یا rollback قطعی ثبت و ثبت purge due |
 
 `BR-OCR-210` تا `BR-OCR-219` گذار دقیق را تعیین می‌کنند. `COMMITTING → READY_FOR_REVIEW` برای بازبینی کهنه معتبر است. لغو از `COMMITTING` و بازگشایی حالت نهایی مجاز نیست. `ocr_batches` عنوان مفهومی `import_batches` است. labelهای فرایند در wire یا DB enum تازه نمی‌سازند.
 
@@ -88,7 +88,7 @@
 
 ### 2.3. مرز purge و بازیابی
 
-SQL و MinIO commit مشترک ندارند. Core درخواست commit را با `202 COMMITTING` می‌پذیرد. تراکنش نهایی، تغییر CRM و `purge_after_at` را با هم ثبت می‌کند. cleanup بلافاصله پس از commit قطعی بدون انتظار برای job دوره‌ای شروع می‌شود. هم‌زمان scanner پایدار با index `ix_import_images_purge` هر due باقی‌مانده پس از crash را claim می‌کند. در discard همان الگو با گذار مجاز `CANCELLED` کار می‌کند. ACL preview در لحظهٔ نهایی‌شدن قطع می‌شود. درخواست در حال جریان باید متوقف شود و cache مرورگر یا واسط تصویر را نگه ندارد.
+SQL و MinIO commit مشترک ندارند. Core درخواست commit را با `202 COMMITTING` می‌پذیرد. تراکنش نهایی، تغییر CRM و `purge_after_at` را با هم ثبت می‌کند. cleanup بلافاصله پس از commit قطعی بدون انتظار برای job دوره‌ای شروع می‌شود. هم‌زمان scanner پایدار با index `ix_import_images_purge` هر due باقی‌مانده پس از crash را claim می‌کند. در discard و خطای نهایی نیز همان الگو با گذارهای پایانی `CANCELLED` یا `FAILED` کار می‌کند. ACL preview در لحظهٔ نهایی‌شدن قطع می‌شود. درخواست در حال جریان باید متوقف شود و cache مرورگر یا واسط تصویر را نگه ندارد.
 
 bucket نسخهٔ جدید `DBEAVER_GRID_12COL` با منع replication/backup عکس و بدون Object Lock مانع حذف راه‌اندازی می‌شود. purge همهٔ object keyهای همان دسته و مشتقات ثبت‌شده را فهرست می‌کند. در bucket دارای versioning حذف با هر version ID انجام می‌شود. delete marker به تنهایی موفقیت نیست. دسترسی به فهرست، صحت احراز نبود نسخه‌ها و نبود مشتقات شرط تأیید است. نبود شیء اثبات‌شده، retry را idempotent می‌کند. پس از اثبات، `object_key` و `object_version_id` تهی، `derived_objects` خالی و `purged_at` ثبت می‌شوند. `purge_error_code` فقط علت پوشیدهٔ retry است. لغو upload موقت یا حذف برش‌های disk متناسب با مالکیت batch کنترل می‌شود.
 
@@ -719,6 +719,8 @@ sequenceDiagram
     else Authorized internal discard
         operator->>core: Request internal discard
         core->>db: Commit CANCELLED and purge due without CRM writes
+    else Terminal FAILED batch
+        core->>db: Commit FAILED and purge due without CRM writes
     end
     db-->>purge: Claim overdue or newly due images after terminal commit
     purge->>minio: Delete all registered versions and derived image objects
@@ -747,7 +749,7 @@ sequenceDiagram
 | `OCR-ASM-01` | [ASSUMPTION - Pending Supervisor Confirmation] آستانهٔ بازبینی `0.85` از `API-OCR-06` و سقف decode پیشنهادی `24 MP` است. شدت فیلتر moiré، آستانهٔ خطوط، کیفیت بازتاب و نسبت اطمینان header باید با عکس‌های مجاز از مانیتور در محیط خصوصی سنجیده شوند. عکس نمونه در این workspace بررسی نشده است. |
 | `OCR-ASM-02` | [ASSUMPTION - Pending Supervisor Confirmation] شروع purge در مسیر مستقیم پس از نهایی‌شدن است. هدف پیشنهادی آزمون در MinIO سالم تکمیل purge حداکثر `60 s` پس از نهایی‌شدن و پایش فوری باقی‌ماندهٔ due است. قطعی، شکست و بازیابی باید با آزمون حذف همهٔ نسخه‌ها و بازیابی backup سنجیده شوند. |
 | `OCR-OQ-01` | تأیید نگاشت `SEX: 0→MALE, 1→FEMALE` و مراجع `BTHCTY/TRNSCT/JBCD/EDU` با مالک داده لازم است. در نبود نگاشت جنسیت یا کد قطعی، فیلد به‌صورت unresolved برای بازبینی می‌ماند و با دادهٔ حدسی پر نمی‌شود. `custom.national_code` فقط طبق رجیستری، ACL و پوشش یکتایی مصوب master فعال می‌شود. |
-| `OCR-OQ-02` | `CHORE-SPEC-SYNC` باید `RET-OCR` و پنجرهٔ ۳۰ تا ۹۰ روز `ADR-007` را با حذف فوری `COMPLETED/CANCELLED` همسو کند. تنظیمات بدون backup عکس و پاک‌سازی مستقل دستهٔ `FAILED` باید تأیید شوند. |
+| `OCR-OQ-02` | سیاست `IMMEDIATE_POST_COMMIT_PURGE` برای وضعیت‌های پایانی `COMPLETED`، `CANCELLED` و `FAILED` در `RET-OCR` و `ADR-007` همسو شده است؛ تنظیمات بدون backup عکس در محیط هدف در چک‌پوینت استقرار تأیید می‌شود. |
 | `OCR-OQ-03` | `SPEC-03` مسیر فهرست batch و discard یا مسیر `/rows/{row_id}` ندارد. قرارداد موجود از `/staged-contacts/{staged_row_id}` استفاده می‌کند. انتشار فهرست و فرمان discard برای اپراتور به API مستقل نیاز دارد. پرچم موفقیت purge در DTO کنونی نیست و رسید داخلی از `purged_at` خوانده می‌شود. |
 | `OCR-OQ-04` | پروفایل عددی ستون‌ها در manifest داخلی bind می‌شود. نمایش اختصاصی آن در DTO یا افزودن profile enum نیازمند تغییر قرارداد است. آزمون `ADR-006-R1` نرخ انطباق شماره را روی دو مجموعهٔ مستقلِ حداقل ۵۰۰ سلول با آستانهٔ ۹۸٪ بررسی می‌کند. |
 | `OCR-OQ-05` | `CHORE-SPEC-SYNC` نحوهٔ پذیرش MIME `image/heic` و `image/heif` در `SPEC-03`، preview مشتق JPG/PNG، انتقال wording جدول چاپی از `API-OCR-00/ADR-006` به شبکهٔ مانیتور، و خط مبنای ظرفیت تا ۸۰ ردیف را همسو می‌کند. قبل از آن JPEG/PNG مسیر HTTP فعال این پروفایل است. |
