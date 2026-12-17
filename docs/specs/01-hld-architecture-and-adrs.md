@@ -445,10 +445,10 @@ sequenceDiagram
 | [ADR-001](../adrs/ADR-001-tech-stack-go-react-python-ocr.md) | `Accepted` | Go برای هسته و مسیرهای اجرا، Python برای استخراج محلی و React/TypeScript برای پنل فارسی |
 | [ADR-002](../adrs/ADR-002-primary-database-and-custom-attributes.md) | `Accepted` | PostgreSQL 16+، ستون‌های پایه، JSONB/GIN با رجیستری نوع‌دار و پارتیشن زمانی |
 | [ADR-003](../adrs/ADR-003-messaging-broker-and-bulkhead-isolation.md) | `Accepted` | RabbitMQ با مرز منابع OTP، صف و DLX مستقل، Redis برای نرخ، تکرارپذیری و نگاشت لبه |
-| [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md) | `Accepted` | `SmsProviderPort`، مسیر جداگانهٔ خطوط، failover مرتب، DLR دوگانه و دفتر هزینهٔ فقط‌افزودنی |
+| [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md) | `Accepted` | `SmsProviderPort`، مسیر جداگانهٔ خطوط، failover مرتب با تفکیک `RATE_LIMITED` قطعی از پذیرش مبهم و استعلام `local_id`، DLR دوگانه و دفتر هزینهٔ فقط‌افزودنی |
 | [ADR-005](../adrs/ADR-005-click-attribution-and-analytics-stack.md) | `Accepted` | دفتر دست‌اول روی PostgreSQL با ورود RabbitMQ و Self-Hosted Matomo در شبکهٔ داخلی |
-| [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md) | `Accepted` | OCR محلی جدول چاپی ثابت با OpenCV و مرحلهٔ بازبینی انسانی |
-| [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | مبنای استقرار تک‌مستاجری کانتینری با دو سطح عمومی و مخزن خصوصی تصویر |
+| [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md) | `Accepted` | OCR محلی نمایهٔ `DBEAVER_GRID_12COL` با OpenCV، صفر خروج به اینترنت و بازبینی انسانی |
+| [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری با دو سطح عمومی و `IMMEDIATE_POST_COMMIT_PURGE` در مخزن خصوصی تصویر |
 
 `SPEC-02` مدل داده و چرخهٔ وضعیت، `SPEC-03` قرارداد OpenAPI 3.1 و خطاهای `application/problem+json`، اسناد `SPEC-04` قواعد تفصیلی و سناریوهای پذیرش، `SPEC-05` اهداف سطح خدمت و بازنشانی بحران، و `SPEC-06` آزمون‌های قابل ردیابی را تکمیل می‌کنند.
 
