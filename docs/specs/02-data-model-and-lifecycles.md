@@ -1343,12 +1343,12 @@ stateDiagram-v2
 | `BR-OCR-211` | `UPLOADED` | `start_preprocessing` | `PREPROCESSING` | منابع نهایی ثبت شده و claim معتبر | آغاز پردازش محلی با قالب ثابت |
 | `BR-OCR-212` | `PREPROCESSING` | `preprocess_ready` | `EXTRACTING` | برش یا وضعیت خطای هر تصویر معلوم و دست‌کم یک منبع قابل پردازش | اجرای OCR ستون‌محور و صحه‌گذاری قرارداد |
 | `BR-OCR-213` | `EXTRACTING` | `staging_ready` | `READY_FOR_REVIEW` | نتیجهٔ هر کار پردازش یا علت خطا ثبت شده و ردیف موقت قابل بازبینی موجود است | ثبت اعتبارسنجی، ردیف‌های staged و شمارش |
-| `BR-OCR-214` | `PREPROCESSING`، `EXTRACTING` | `exhausted` | `FAILED` | خطای نهایی یا اتمام retry و نبود خروجی قابل بازبینی | ثبت علت بدون تغییر contacts |
+| `BR-OCR-214` | `PREPROCESSING`، `EXTRACTING` | `exhausted` | `FAILED` | خطای نهایی یا اتمام retry و نبود خروجی قابل بازبینی | ثبت علت بدون تغییر contacts، مسدودکردن preview و due کردن purge |
 | `BR-OCR-215` | `UPLOADED`، `PREPROCESSING`، `EXTRACTING`، `READY_FOR_REVIEW` | `cancel` | `CANCELLED` | مجوز و عدم claim ثبت | جلوگیری از commit، رد نتیجهٔ دیررس worker، مسدودکردن preview و due کردن purge |
 | `BR-OCR-216` | `READY_FOR_REVIEW` | `approve` | `COMMITTING` | بازبین مجاز، نسخهٔ دسته و ردیف‌ها برابر، تصمیم انسانی صریح، merge policy و کلید یکتا | ثبت مجوز و رزرو commit |
 | `BR-OCR-217` | `COMMITTING` | `stale_review` | `READY_FOR_REVIEW` | نسخهٔ پروفایل، شماره یا قاعدهٔ اعتبارسنجی تغییر کرده | rollback همهٔ تغییرات تماس، ابطال نسخهٔ تأیید و ثبت درخواست بازبینی جدید |
 | `BR-OCR-218` | `COMMITTING` | `atomic_commit` | `COMPLETED` | شماره، شهر، تکرار و نسخه در تراکنش معتبر و همان commit_key فعال | اعمال `SKIP_EXISTING`، `FILL_EMPTY_ONLY` یا `OVERWRITE_WITH_NEW`، ثبت منشأ، مسدودکردن preview و due کردن purge |
-| `BR-OCR-219` | `COMMITTING` | `unrecoverable` | `FAILED` | خطای نهایی و rollback قطعی | ثبت علت، صفر تغییر جزئی در جدول contacts |
+| `BR-OCR-219` | `COMMITTING` | `unrecoverable` | `FAILED` | خطای نهایی و rollback قطعی | ثبت علت، صفر تغییر جزئی در جدول contacts، مسدودکردن preview و due کردن purge |
 
 برای `COMMITTING`، نتیجهٔ قطعی با `commit_key` بازیابی می‌شود. retry پس از خرابی فرایند همان claim و revision را می‌خواند. `CANCELLED → COMMITTING`، ثبت قبل از `APPROVED` و جایگزینی بازبینی به‌وسیلهٔ خروجی دیررس OCR ممنوع است. تغییر رضایت تبلیغاتی، شناسهٔ شمارهٔ تماس موجود یا دادهٔ مالکیت در ادغام OCR مجاز نیست.
 
@@ -1386,11 +1386,11 @@ FOR VALUES FROM ('2027-01-01T00:00:00Z') TO ('2027-02-01T00:00:00Z');
 | `RET-OTP` | جزئیات با شماره تا `90 d` بر اساس `created_at`. HMAC تکرارپذیری تا `idempotency_expires_at` | پارتیشن جزئیات و HMAC فعال در موعد حذف می‌شوند. شناسهٔ مالی و کوشش‌ها بدون شماره تا `RET-FIN` حفظ می‌شوند. پوشش OTP تا `expires_at` یا پایان تصمیم ارسال، هرکدام زودتر است، باقی می‌ماند. |
 | `RET-DLR` | گزارش نرمال تا `12 months` بر اساس `received_at` | payload خام ذخیره نمی‌شود. واقعیت مالی قبل از purge به دفتر منتقل می‌شود. DLR نامنتسب نیازمند تعیین تکلیف است. |
 | `RET-FIN` | اقلام مالی و حداقل مرجع نسخه و کوشش `7 years` | دفتر تغییرناپذیر، بایگانی سرد رمزگذاری‌شده پس از `12 months`. |
-| `RET-OCR` | `IMMEDIATE_POST_COMMIT_PURGE` برای اصل و تمام مشتقات MinIO در `COMPLETED` یا `CANCELLED`. TTL ایمنی `7 d` فقط برای `UPLOADED` یا `READY_FOR_REVIEW` رهاشده. دادهٔ خام staging و ویرایش‌ها `90 d` پس از خاتمهٔ دسته | حذف فیزیکی نسخه‌ها و ثبت `purged_at` پس از احراز. فرادادهٔ بدون محتوای OCR برای منشأ حفظ می‌شود. |
+| `RET-OCR` | `IMMEDIATE_POST_COMMIT_PURGE` برای اصل و تمام مشتقات MinIO در `COMPLETED`، `CANCELLED` یا `FAILED`. TTL ایمنی `7 d` فقط برای `UPLOADED` یا `READY_FOR_REVIEW` رهاشده. دادهٔ خام staging و ویرایش‌ها `90 d` پس از خاتمهٔ دسته | حذف فیزیکی نسخه‌ها و ثبت `purged_at` پس از احراز. فرادادهٔ بدون محتوای OCR برای منشأ حفظ می‌شود. |
 | `RET-OPS` | فرادادهٔ outbox نهایی تا `30 d` از تحویل یا dead-letter | purge پس از ثبت وضعیت، پایان پنجرهٔ بازپخش و کنترل عدم نیاز به مرجع. |
 | `RET-AUDIT` | حسابرسی مدیریت تا `36 months` | فقط‌افزودنی با حداقل شناسه و کد. حذف فیزیکی بنا به مصوبه تحت نقش نگهداری. |
 
-`BR-OCR-230` تراکنش `COMPLETED` یا `CANCELLED` در دسته، `purge_status=PENDING` و برای تمام منابع `purge_after_at` را برابر زمان تصمیم نهایی ثبت می‌کند. همان تراکنش preview را مسدود و کار را بدون مهلت نگهداری از outbox آماده می‌کند. TTL ایمنی `7 d` از آخرین فعالیت فقط برای `UPLOADED` یا `READY_FOR_REVIEW` (مرحلهٔ کسب‌وکاری `STAGED`) است. کار ایمنی زیر قفل دسته، وضعیت و زمان و نبود claim فعال را دوباره کنترل می‌کند، سپس از گذار موجود `CANCELLED` استفاده می‌کند.
+`BR-OCR-230` تراکنش پایانی `COMPLETED`، `CANCELLED` یا `FAILED` در دسته، `purge_status=PENDING` و برای تمام منابع `purge_after_at` را برابر زمان تصمیم نهایی ثبت می‌کند. همان تراکنش preview را مسدود و کار را بدون مهلت نگهداری از outbox آماده می‌کند. TTL ایمنی `7 d` از آخرین فعالیت فقط برای `UPLOADED` یا `READY_FOR_REVIEW` (مرحلهٔ کسب‌وکاری `STAGED`) است. کار ایمنی زیر قفل دسته، وضعیت و زمان و نبود claim فعال را دوباره کنترل می‌کند، سپس از گذار موجود `CANCELLED` استفاده می‌کند.
 
 worker حذف، اصل، مشتقات، نسخه‌ها، فایل‌های موقت و upload ناتمام متعلق به دسته را با شناسهٔ دقیق حذف می‌کند. موفقیت یا نبود اثبات‌شدهٔ هر شیء امکان retry تکرارپذیر را می‌دهد. پس از احراز نبود تمام نسخه‌ها، کلیدهای شیء پاک و `purged_at` هر منبع و سپس دسته ثبت می‌شود. شکست موقت با `RETRYING` و پس از اتمام retry با `DEAD_LETTER` و کد علت پوشیده ثبت می‌شود. replay مجاز همان کار را تکرار می‌کند. در MinIO سالم هدف حذف `<=60 s` است. عکس و مشتقات وارد backup یا replica ماندگار نمی‌شوند. [SPEC-04E](04-module-ocr-ingestion-spec.md)، [SPEC-05](05-nfr-scale-security-compliance.md)
 
@@ -1408,7 +1408,7 @@ worker حذف، اصل، مشتقات، نسخه‌ها، فایل‌های مو
 | ID | پرسش باز |
 | --- | --- |
 | `DM-OQ-01` | حجم و دوره‌های `DM-ASM-01` تا `DM-ASM-03`، ظرفیت واقعی heap و شاخص، پنجرهٔ backup و hold باید تأیید شوند. |
-| `DM-OQ-02` | سیاست حذف سخت هویت، نگهداری شمارهٔ حذف‌شده و تعیین تکلیف تصویر در وضعیت `FAILED` در انتظار تأیید مالک داده است. |
+| `DM-OQ-02` | سیاست حذف سخت هویت و نگهداری شمارهٔ حذف‌شده در انتظار تأیید مالک داده است (تکلیف تصویر در وضعیت `FAILED` به `IMMEDIATE_POST_COMMIT_PURGE` پیوست). |
 | `DM-OQ-03` | امکان استعلام قطعی `local_id`، یکتایی مرجع پیام در حساب و مهلت هر ارائه‌دهنده با شواهد حساب واقعی تعیین می‌شوند. بودجهٔ استعلام `min(remaining_budget, provider_cap_ms)` با پیش‌فرض `250 ms` در بازهٔ `250–500 ms` است. |
 | `DM-OQ-04` | سقف و override نرخ OTP، حدود AST و ورودی OCR، سازوکار ابطال فوری کش لبه، و SLA اعمال لغو تبلیغات در قراردادهای بعدی تکمیل می‌شوند. |
 

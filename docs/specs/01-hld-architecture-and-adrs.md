@@ -429,7 +429,7 @@ sequenceDiagram
   alt Approved revision still valid
     db-->>core: Commit result and provenance
     core-->>reviewer: Committed batch
-    core->>store: Schedule retention purge from commit timestamp
+    core->>store: Trigger immediate post-commit purge without retention delay
   else Conflicting concurrent change
     db-->>core: Abort without contact writes
     core-->>reviewer: Require review of current revision
