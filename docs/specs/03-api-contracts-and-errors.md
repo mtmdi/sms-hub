@@ -12,7 +12,7 @@
 
 | مقصد شبکه | مسیر | احراز هویت و جداسازی |
 | --- | --- | --- |
-| Private Control Plane | `https://admin.example.invalid/api/v1/...` | VPN/شبکهٔ سازمان. `Authorization: Bearer <JWT>` با بررسی نقش و مالکیت. مسیرهای مدیریتی `/api/v1/otp/client-apps` و `/api/v1/otp/templates` در همین Plane هستند. |
+| Private Control Plane | `https://admin.example.invalid/api/v1/...` | VPN/شبکهٔ سازمان. `Authorization: Bearer <JWT>` با بررسی نقش و مالکیت. مسیرهای مدیریتی `/api/v1/otp/client-apps`، `/api/v1/otp/client-apps/{client_app_id}` و `/api/v1/otp/templates` در همین Plane هستند. |
 | Private OTP Gateway Plane | `https://otp.example.invalid/api/v1/otp/...` | `X-API-Key` با هویت مستقل `client_app_id` و `otp:send`. کلید یک header واحد، opaque و با ۳۲ تا ۲۵۶ کاراکتر ASCII چاپ‌پذیرِ بدون فاصله است. مسیرهای `send` و `dispatches` فقط در این Plane هستند. مسیر `/api/v1/otp/send` قرارداد HTTP این مرحله برای جریان A است. |
 | Bulk Campaign & OCR Plane | `https://hooks.example.invalid/webhooks/v1/sms/{provider_slug}/dlr` | تنها ورودی عمومی این مسیر DLR است. allowlist آی‌پی و HMAC قرارداد فعال‌سازی این API هستند. Bulk و OCR از شبکهٔ خصوصی و صف‌های جدا استفاده می‌کنند و رابط staging worker پشت شبکهٔ خصوصی Core است. |
 | Public Redirector & Analytics Plane | `https://s.example.invalid/{short_code}` | بدون احراز هویت. عمومی فقط همان سطح resolve پیوند و رسیدگی `HEAD` در همان مسیر است. تحلیل، Matomo و view لبه خصوصی‌اند. Edge به پایگاه تراکنشی یا API مدیریت دسترسی ندارد. |
@@ -879,7 +879,18 @@
 
 `UtmConfig` شیء بسته با `utm_campaign` و `utm_content` اختیاری است. مقادیر، slug سطح کمپین از رجیستری مجاز و با الگوی `^[A-Za-z0-9._-]{1,80}$` هستند. `utm_source=sms` و `utm_medium=campaign` فقط در سرور تنظیم می‌شوند. مقصد HTTPS تا ۲۰۴۸ بایت با host/path و query مجاز سازمان بررسی می‌شود. PII، شناسهٔ فردی و مقصد ورودی از Edge ممنوع است. `message_template` UTF-8 غیرخالی تا ۴۰۹۶ بایت، فقط placeholder پایه یا custom فعال تأییدشده با fallback و در صورت داشتن لینک یک `{{short_link}}` دارد. `opt_out_suffix` از سیاست خط معتبر و به‌عنوان بخش آخر متن نهایی اعمال می‌شود. تغییر الگو پیش از release، برآورد و مجوز قبلی را نامعتبر می‌کند.
 
-`attach_opaque_click_token` بولی اختیاری سطح کمپین برای `API-OQ-01` است. پیش‌فرض POST برابر `false` و حذف آن در PATCH به معنی حفظ مقدار فعلی است. پاسخ‌های `Campaign` می‌توانند این فیلد را حذف کنند اگر مقدار مؤثر `false` باشد. برای `true`، مقصد باید HTTPS، دارای پیوند و عضو allowlist داخلی First-Party Matomo باشد. مقصد ثالث یا خارج allowlist با `422 ERR-CMP-001` و `errors[].field=/attach_opaque_click_token` رد می‌شود. در استقرار قبل از `CHORE-SPEC-SYNC`، درخواست `true` با همان `422 ERR-CMP-001` و علت آماده‌نبودن قابلیت رد می‌شود. پس از تشکیل snapshot و قبل از release، تغییر مقصد یا flag به بازآماده‌سازی revision نیاز دارد.
+چهار فیلد جدول در DTO مشترک ایجاد، ویرایش و پاسخ `Campaign` اختیاری‌اند. پاسخ جدید مقدار مؤثر را می‌دهد و کلاینت سازگار با پاسخ قبلی مقدار غایب را مطابق پیش‌فرض می‌خواند. در PATCH فیلد غایب مقدار قبلی را حفظ می‌کند و اعتبارسنجی روی حالت ادغام‌شده انجام می‌شود.
+
+| Field | OpenAPI 3.1 type | Create default | Validation |
+| --- | --- | --- | --- |
+| `exclude_known_blacklisted` | `boolean` | `true` | `false` برای `CAMPAIGN_MANAGER` یا `PLATFORM_ADMIN`، مشروط به تأیید هشدار همان revision در launch |
+| `override_frequency_cap` | `boolean` | `false` | ثبت `true` فقط برای `PLATFORM_ADMIN`. درخواست نقش دیگر `403 ERR-AUTH-002` می‌گیرد. |
+| `override_reason` | `["string","null"]` | `null` | برای override مؤثر، دلیل trim‌شده با `minLength: 10` لازم است. ورودی نامعتبر `422 ERR-CMP-001` می‌گیرد. دلیل در پاسخ برای `PLATFORM_ADMIN` قابل خواندن است و برای سایر نقش‌ها `null` است. |
+| `attach_opaque_click_token` | `boolean` | `false` | `true` فقط با مقصد HTTPS فعال در `first_party_tracking_domains` و مسیر landing مجاز First-Party Matomo. مقصد غایب، ثالث یا خارج allowlist با `422 ERR-CMP-001` و `errors[].field=/attach_opaque_click_token` رد می‌شود. |
+
+در JSON Schema ایجاد، `if/then` برای flag صریحاً true، وجود دلیل رشته‌ای با `minLength: 10` را کنترل می‌کند. trim و نقش در سرویس کنترل می‌شوند. در PATCH، دلیل بر اساس وضعیت ادغام‌شده سنجیده می‌شود. تغییر کنترل یا مقصد پیش از release، تأیید revision را باطل می‌کند. سقف بودجه، مانده، رضایت بازاریابی و ساعات سکوت برقرارند.
+
+هنگام `exclude_known_blacklisted=false`، پاسخ `Campaign` پس از آماده‌شدن snapshot، `blacklist_warning` را برای نقش مدیریتی برمی‌گرداند. شیء شامل `snapshot_revision` مثبت، `known_blacklisted_count` صحیح غیرمنفی و `projected_waste_irr` از نوع `int64` غیرمنفی است. هدررفت از هزینهٔ رندر گیرندگان blacklist واجد سایر شروط محاسبه می‌شود. در نبود snapshot آماده، هشدار غایب است. پنل باید هر دو عدد را قبل از تأیید launch همان revision نشان دهد.
 
 #### `POST /api/v1/sms/preview-encoding`
 
@@ -946,6 +957,9 @@ preview با نمایندهٔ ASCII هم‌طول برای پیوند محاسب
 | `message_template` | string | Y | قرارداد الگو، حداکثر ۴۰۹۶ بایت |
 | `landing_url` | uri or null | C | هم‌حضوری با {{short_link}}، HTTPS مجاز |
 | `utm_config` | UtmConfig | N | شیء بسته، فقط برای پیونددار |
+| `exclude_known_blacklisted` | boolean | N | قاعدهٔ مشترک Campaign و تأیید هشدار launch |
+| `override_frequency_cap` | boolean | N | طبق قاعدهٔ مشترک Campaign، true فقط برای PLATFORM_ADMIN |
+| `override_reason` | string or null | C | برای override مؤثر، رشتهٔ trim‌شده با حداقل 10 نویسه |
 | `attach_opaque_click_token` | boolean | N | پیش‌فرض false، true فقط برای مقصد مجاز طبق `API-OQ-01` |
 | `provider_id, line_id` | uuidv7 or null | N | هر دو پر یا هر دو تهی، حساب و خط PROMOTIONAL فعال در شروع |
 | `quiet_start_local, quiet_end_local` | string/time | N | ساعت محلی متفاوت، پیش‌فرض 22:00:00 و 08:00:00 |
@@ -963,7 +977,11 @@ preview با نمایندهٔ ASCII هم‌طول برای پیوند محاسب
   },
   "provider_id": "0193a7b0-1000-7000-8000-000000000005",
   "line_id": "0193a7b0-1000-7000-8000-000000000006",
-  "budget_cap_irr": 4000000
+  "budget_cap_irr": 4000000,
+  "exclude_known_blacklisted": true,
+  "override_frequency_cap": false,
+  "override_reason": null,
+  "attach_opaque_click_token": false
 }
 ```
 
@@ -1162,6 +1180,9 @@ Core پسوند و نوع خط را از پیکربندی تعیین می‌کن
 | `message_template` | string | N | قرارداد الگو، حداکثر ۴۰۹۶ بایت |
 | `landing_url` | uri or null | N | هم‌حضوری با {{short_link}}، HTTPS مجاز |
 | `utm_config` | UtmConfig | N | شیء بسته، فقط برای پیونددار |
+| `exclude_known_blacklisted` | boolean | N | قاعدهٔ مشترک Campaign و تأیید هشدار launch |
+| `override_frequency_cap` | boolean | N | طبق قاعدهٔ مشترک Campaign، true فقط برای PLATFORM_ADMIN |
+| `override_reason` | string or null | C | برای override مؤثر، رشتهٔ trim‌شده با حداقل 10 نویسه |
 | `attach_opaque_click_token` | boolean | N | حذف یعنی حفظ مقدار فعلی، true فقط برای مقصد مؤثر مجاز طبق `API-OQ-01` |
 | `provider_id, line_id` | uuidv7 or null | N | هر دو پر یا هر دو تهی، حساب و خط PROMOTIONAL فعال در شروع |
 | `quiet_start_local, quiet_end_local` | string/time | N | ساعت محلی متفاوت، پیش‌فرض 22:00:00 و 08:00:00 |
@@ -1174,7 +1195,7 @@ Core پسوند و نوع خط را از پیکربندی تعیین می‌کن
 }
 ```
 
-ویرایش محتوا در DRAFT یا SCHEDULED مجاز است. تغییر متن/مقصد نسخهٔ READY_FOR_APPROVAL قبل از release با بازآماده‌سازی همان تراکنش به PREPARING_SNAPSHOT می‌رود، مجوز قبلی را بی‌اعتبار می‌کند. تغییر مستقیم status مجاز نیست.
+ویرایش محتوا در DRAFT یا SCHEDULED مجاز است. تغییر متن، مقصد یا کنترل‌های چهارگانهٔ نسخهٔ READY_FOR_APPROVAL قبل از release با بازآماده‌سازی همان تراکنش به PREPARING_SNAPSHOT می‌رود، مجوز قبلی را بی‌اعتبار می‌کند. تغییر مستقیم status مجاز نیست.
 
 **`200 OK`** `Campaign` همراه `ETag` جاری.
 
@@ -1339,6 +1360,7 @@ Core پسوند و نوع خط را از پیکربندی تعیین می‌کن
 | `campaign_id` | string/uuidv7 | Y | شناسهٔ path با الگوی بخش ۱ |
 | `If-Match` | header | Y | ETag جاری همان کمپین |
 | `snapshot_revision` | integer | Y | مثبت، برابر نسخهٔ READY_FOR_APPROVAL |
+| `acknowledge_blacklist_warning` | boolean | C | true برای snapshot با exclude_known_blacklisted=false، محدود به همین revision |
 
 ```json
 {
@@ -1346,7 +1368,7 @@ Core پسوند و نوع خط را از پیکربندی تعیین می‌کن
 }
 ```
 
-نسخه، تایید، موجودی تازه، سقف بودجه، مسیر و زمان release بررسی می‌شوند. برای snapshot قدیمی `409` و برای بودجه یا موجودی ناکافی `422`. commit مجوز و job release اتمیک است. worker پیش از RUNNING دوباره موجودی، ساعت مجاز/زمان schedule و انتشار mapping را کنترل می‌کند. شکست guard بعدی در وضعیت آماده باقی می‌ماند، با audit و بدون احیای مجوز نامعتبر. فقط پس از موفقیت guard انتشار و صف ارسال انجام می‌شود.
+نسخه، تایید، موجودی تازه، سقف بودجه، مسیر و زمان release بررسی می‌شوند. برای `exclude_known_blacklisted=false`، هشدار همان revision و `acknowledge_blacklist_warning=true` شرط گذار هستند. هشدار غایب، بدون تأیید یا تغییر هشدار پس از بازبینی با `409 ERR-CMP-003` به بازخوانی یا آماده‌سازی تازه نیاز دارد. تأیید همراه عامل، revision و مقادیر هشدار در audit ثبت می‌شود. برای snapshot قدیمی `409` و برای بودجه یا موجودی ناکافی `422`. commit مجوز و job release اتمیک است. worker پیش از RUNNING دوباره موجودی، ساعت مجاز/زمان schedule و انتشار mapping را کنترل می‌کند. شکست guard بعدی در وضعیت آماده باقی می‌ماند، با audit و بدون احیای مجوز نامعتبر. فقط پس از موفقیت guard انتشار و صف ارسال انجام می‌شود.
 
 **`202 Accepted`** `Campaign` همراه `ETag` جاری.
 
@@ -1841,7 +1863,7 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 `OtpReceipt` دارای `dispatch_id`، `status`، `masked_phone`، `provider_used`، `failover_triggered` و `ambiguous_duplicate_risk` است. `OtpDispatchStatus` فقط `QUEUED`، `DISPATCHING`، `FAILOVER_ATTEMPTING`، `AMBIGUOUS_PENDING_DLR`، `ACCEPTED_BY_PROVIDER`، `FAILED` و `EXPIRED` است. `masked_phone` رشتهٔ مطابق `^\+989\*{6}[0-9]{2}$` است. `provider_used` alias نتیجهٔ قطعی و نگاشت `final_provider_id` به `provider_code` است و تا نخستین پذیرش قطعی null می‌ماند. flagها boolean یکنواخت‌اند. هیچ پاسخ OTP پارامتر پترن، شمارهٔ خام یا کد OTP برنمی‌گرداند.
 
-`API-OTP-00` برنامه OTP را تأمین می‌کند. worker تلاش نخست را با `local_id` ثبت می‌کند. خرابی اتصال/DNS/TLS پیش از ارسال، `INSUFFICIENT_CREDIT`، `PROVIDER_UNAVAILABLE` قطعی و مدار باز به failover فوری مجاز منتهی می‌شوند. در read timeout بیش از `3 s` یا `5xx` مبهم، روی همان تلاش `ambiguous_duplicate_risk=true` ثبت می‌شود. استعلام قطعی `local_id` در صورت قابلیت و بودجهٔ زمانی با `min(remaining_budget, provider_cap_ms)` و پیش‌فرض مصوب `250 ms` در بازهٔ `250–500 ms` برای هر ارائه‌دهنده اجرا می‌شود. نتیجهٔ پذیرش قطعی مسیر موجود را تثبیت می‌کند. رد قطعی مسیر ثانویه را مجاز می‌کند، مگر `INVALID_RECIPIENT` یا `TEMPLATE_NOT_APPROVED` که failover ندارند. در نبود استعلام یا نتیجهٔ قطعی، سیاست تصویرشدهٔ برنامه اعمال می‌شود. `FAILOVER_ON_AMBIGUOUS_TIMEOUT` پیش‌فرض یک تلاش ثانویه با همان کد برنامه است. `HOLD_ON_AMBIGUOUS_TIMEOUT` نتیجه را در `AMBIGUOUS_PENDING_DLR` برای تطبیق می‌گذارد. پذیرش دوبارهٔ درخواست کلاینت، ارسال تازه ایجاد نمی‌کند. هر کوشش مستقل برای هزینه و DLR تطبیق می‌شود. [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md)
+`API-OTP-00` برنامه OTP را تأمین می‌کند. worker تلاش نخست را با `local_id` ثبت می‌کند. خرابی اتصال/DNS/TLS پیش از ارسال، `INSUFFICIENT_CREDIT`، `PROVIDER_UNAVAILABLE` قطعی و مدار باز به failover فوری مجاز منتهی می‌شوند. `RATE_LIMITED` ارائه‌دهنده فقط با شاهد قطعی عدم enqueue در همین شاخه است. در read timeout بیش از `3 s`، `5xx` مبهم یا `RATE_LIMITED` با پذیرش نامعلوم، روی همان تلاش `ambiguous_duplicate_risk=true` ثبت می‌شود. استعلام قطعی `local_id` در صورت قابلیت و بودجهٔ زمانی با `min(remaining_budget, provider_cap_ms)` و پیش‌فرض مصوب `250 ms` در بازهٔ `250–500 ms` برای هر ارائه‌دهنده اجرا می‌شود. نتیجهٔ پذیرش قطعی مسیر موجود را تثبیت می‌کند. رد قطعی مسیر ثانویه را مجاز می‌کند، مگر `INVALID_RECIPIENT` یا `TEMPLATE_NOT_APPROVED` که failover ندارند. در نبود استعلام یا نتیجهٔ قطعی، سیاست تصویرشدهٔ برنامه اعمال می‌شود. `FAILOVER_ON_AMBIGUOUS_TIMEOUT` پیش‌فرض یک تلاش ثانویه با همان کد برنامه است. `HOLD_ON_AMBIGUOUS_TIMEOUT` نتیجه را در `AMBIGUOUS_PENDING_DLR` برای تطبیق می‌گذارد. پذیرش دوبارهٔ درخواست کلاینت، ارسال تازه ایجاد نمی‌کند. هر کوشش مستقل برای هزینه و DLR تطبیق می‌شود. [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md)
 
 `OTPApp` کلیدهای `client_app_id/app_key/scopes/rps_limit/phone_cooldown_seconds/phone_hourly_cap/phone_daily_cap/ambiguous_timeout_policy/is_active/created_at/updated_at` را دارد و هیچ سرّ یا digest را در GET برنمی‌گرداند. در ایجاد و چرخش مجاز فقط، `api_key` روی کانال خصوصی و پاسخ no-store یک‌بار برای تحویل ظاهر می‌شود. hash کلید با pepper خارج DB ذخیره می‌شود. برای ابهام شبکهٔ پاسخ صدور، رسید AEAD محدود به `60 s` همراه همان principal و همان کلید idempotency است و بعد از آن کلید قبلی دوباره صادر نمی‌شود. کلید قدیم از commit چرخش باطل است. API key نمونه ساختگی است.
 
@@ -2019,7 +2041,7 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 `?is_active=true&limit=20`، ترتیب `(app_key,client_app_id)`.
 
-**`200 OK`** `Page<OTPApp>`
+**`200 OK`** `Page<OTPApp>`. برای `If-Match` روی یک برنامه، `ETag` منبع را از `API-OTP-08` بگیرید. نسخهٔ فهرست نمایندهٔ نسخهٔ برنامه نیست.
 
 ```json
 {
@@ -2049,6 +2071,40 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 **خطاهای عملیات** `ERR-SYS-001`، `ERR-AUTH-001`، `ERR-AUTH-002`، `ERR-SYS-008`، `ERR-SYS-009`، `ERR-SYS-010`
 
+#### `GET /api/v1/otp/client-apps/{client_app_id}`
+
+`API-OTP-08` · مرجع `otp_client_apps` · `BR-OTP-203`
+
+- **Auth/RBAC** Bearer JWT، نقش `PLATFORM_ADMIN` در Control Plane.
+- **Rate limit** `read`، طبق بخش ۱
+- **Idempotency** ندارد، خواندنی.
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `client_app_id` | string/uuidv7 | Y | شناسهٔ path با الگوی بخش ۱، بدون بدنه |
+
+**`200 OK`** `OTPApp` همراه `ETag` جاری و `Cache-Control: no-store`. `ETag` قوی، opaque و محدود به شناسه و نسخهٔ همین رکورد است. هر تغییر پیکربندی، چرخش یا ابطال کلید تحت قفل رکورد، `updated_at` را حداقل یک میکروثانیه جلو می‌برد. `GET` و `PATCH` از همان نسخه و محاسبهٔ `ETag` استفاده می‌کنند. hash و کلید اعتبارنامه در خروجی جایی ندارند.
+
+```json
+{
+  "client_app_id": "0193a7b0-1000-7000-8000-000000000009",
+  "app_key": "customer-login",
+  "scopes": [
+    "otp:send"
+  ],
+  "rps_limit": 20,
+  "phone_cooldown_seconds": 60,
+  "phone_hourly_cap": 5,
+  "phone_daily_cap": 10,
+  "ambiguous_timeout_policy": "FAILOVER_ON_AMBIGUOUS_TIMEOUT",
+  "is_active": true,
+  "created_at": "2026-12-15T09:00:00Z",
+  "updated_at": "2026-12-15T09:00:00Z"
+}
+```
+
+**خطاهای عملیات** `ERR-SYS-001`، `ERR-AUTH-001`، `ERR-AUTH-002`، `ERR-SYS-008`، `ERR-SYS-009`، `ERR-SYS-010`، `ERR-OTP-006`
+
 #### `PATCH /api/v1/otp/client-apps/{client_app_id}`
 
 `API-OTP-05` · مرجع `otp_client_apps` · `BR-OTP-201/203`
@@ -2062,11 +2118,11 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `client_app_id` | string/uuidv7 | Y | شناسهٔ path با الگوی بخش ۱ |
-| `If-Match` | header | Y | ETag فعلی موجودیت بدون افشای credential digest |
+| `If-Match` | header | Y | ETag فعلی همان منبع از `API-OTP-08` یا رسید نوشتن، بدون افشای credential digest |
 | `scopes` | array<string> | N | فقط `otp:send` بدون تکرار، پیش‌فرض یک عضو |
 | `rps_limit` | integer/int32 | N | مثبت و تا سقف ظرفیت اختصاص‌یافته |
 | `phone_cooldown_seconds, phone_hourly_cap, phone_daily_cap` | integer/int32 or null | N | عدد مثبت یا null برای حد پایه، روزانه حداقل ساعتی |
-| `ambiguous_timeout_policy` | otp_timeout_policy | N | FAILOVER_ON_AMBIGUOUS_TIMEOUT یا HOLD_ON_AMBIGUOUS_TIMEOUT، پیش‌فرض اول |
+| `ambiguous_timeout_policy` | otp_timeout_policy | N | FAILOVER_ON_AMBIGUOUS_TIMEOUT یا HOLD_ON_AMBIGUOUS_TIMEOUT، حذف یعنی حفظ سیاست فعلی |
 | `is_active` | boolean | N | پیش‌فرض false، فعال‌سازی مستلزم اعتبارنامه و مسیر مجاز |
 | `rotate_api_key` | boolean | N | فرمان API، پیش‌فرض false، true همراه ثبت audit و ابطال کلید سابق |
 
@@ -2265,7 +2321,7 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 ### E. تغییرمسیر عمومی و تحلیل انتساب
 
-در پاسخ `302`، پیش‌فرض اجباری MVP، مقصد از پیش تأییدشده، `utm_source=sms`، `utm_medium=campaign` و `utm_campaign/utm_content` اختیاری و فاقد PII سطح کمپین است. query ورودی Edge به مقصد منتقل نمی‌شود. `Referrer-Policy: no-referrer` در همهٔ حالت‌ها برقرار است. تنها در صورت `attach_opaque_click_token=true` و allowlist فعال مقصد داخلی First-Party با Self-Hosted Matomo، `Location` می‌تواند `sms_cid=<opaque_click_token>` را با توکن تصادفی غیرترتیبی، غیرقابل معکوس و نگاشت‌شده فقط در دفتر دست‌اول اضافه کند. شماره، نام، ایمیل، `contact_id` خام و کد گیرنده از URL، UTM و payload تحلیلی حذف می‌شوند. `sms_cid` فقط به landing اول‌شخص مجاز می‌رسد و به Matomo/GA4 ارسال نمی‌شود. [سیاست Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
+در پاسخ `302`، پیش‌فرض اجباری MVP، مقصد از پیش تأییدشده، `utm_source=sms`، `utm_medium=campaign` و `utm_campaign/utm_content` اختیاری و فاقد PII سطح کمپین است. query ورودی Edge به مقصد منتقل نمی‌شود. `Referrer-Policy: no-referrer` در همهٔ حالت‌ها برقرار است. تنها در صورت `attach_opaque_click_token=true` و allowlist فعال مقصد داخلی First-Party با Self-Hosted Matomo، `Location` می‌تواند `sms_cid=<opaque_click_token>` را با توکن تصادفی، غیرترتیبی و غیرقابل معکوس، دقیقاً `32` نویسهٔ Base64url بدون padding و مطابق `^[A-Za-z0-9_-]{32}$` اضافه کند. Edge مقدار جاری را از `v_edge_short_links` می‌گیرد. ارتباط با هویت فقط در دادهٔ انتساب داخلی و دفتر دست‌اول نگهداری می‌شود. شماره، نام، ایمیل، `contact_id` خام و کد گیرنده از URL، UTM و payload تحلیلی حذف می‌شوند. `sms_cid` فقط به landing اول‌شخص مجاز می‌رسد. landing توکن را پیش از اسکریپت و رویداد تحلیلی مصرف و URL را پاک می‌کند. توکن یا URL دارای آن وارد لاگ، Matomo یا GA4 نمی‌شود. [سیاست Referrer-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy)
 
 `AnalyticsSummary` و `AnalyticsBreakdown` بر اساس دفتر دست‌اول و تصویر ثابت همان کمپین‌اند. `delivered_count` گیرندگان متمایز با `dlr_status=DELIVERED` است. `dlr_reconciliation_pending_count` گیرندگان پذیرفته‌شدهٔ بدون نتیجهٔ نهایی‌اند. `raw_clicks` همهٔ رخدادهای معتبر ثبت‌شده، `verified_human_clicks` شمار بدون suspected bot و `unique_human_clickers` شمار contact متمایز در کلیک انسانی‌اند. `human_ctr_pct` برابر `100 × unique_human_clickers / delivered_count` با دو رقم اعشار و در مخرج صفر null است. در دورهٔ تأخیر DLR این نسبت می‌تواند از صد عبور کند. `cost_per_human_click_irr` برابر گرد کردن نیم‌به‌بالا از هزینهٔ خالص قطعی کمپین تقسیم بر `verified_human_clicks` و در مخرج صفر یا نبود هزینهٔ قطعی null است. Matomo منبع وب پس از تغییرمسیر است. دادهٔ دست‌اول، پاسخ resolve و منبع CTR به موفقیت Matomo وابسته نیستند.
 
@@ -2448,7 +2504,7 @@ scope کمپین و snapshot انتشار بررسی می‌شود. پیش از 
 
 ### F. ورود عکس و بازبینی OCR محلی
 
-`API-OCR-00` دادهٔ مجاز MVP عکس جدول چاپی ثابت است. `layout.schema_version=1`، عرض و ارتفاع مرجع عدد صحیح مثبت، `body_top` در ارتفاع و `row_height` مثبت و در تصویر است. آرایهٔ `columns` ۱ تا ۶۴ ستون با `column_key` یکتای ASCII و `0 <= x1 < x2 <= reference_width` دارد. `field_mapping` شیء بسته برای همین ستون‌هاست و هر مقدار `target` یکتا از مسیرهای مخاطب یا `custom.<attribute_key>` و `recognition_profile` یکی از `NUMERIC_PHONE`، `NUMERIC_AGE` یا `PERSIAN_TEXT` است. دقیقاً یک مقصد شماره لازم است. برای سن موجود در عکس، مقصد ورودی `birth_year` با `NUMERIC_AGE` است و Core سال تخمینی و `age_recorded_at` را می‌سازد. حداکثر اندازه و MIME در ingest و با بررسی بایت‌های واقعی کنترل می‌شود. فایل یا محتوای استخراج از شبکهٔ خصوصی خارج نمی‌شود.
+`API-OCR-00` نمایهٔ اصلی MVP عکس گوشی از شبکهٔ مانیتور با `DBEAVER_GRID_12COL` و حداکثر `80` ردیف داده در هر فریم است. قواعد عمومی DTO قالب ثابت می‌مانند. نگاشت دقیق دوازده ستون در [SPEC-04E](04-module-ocr-ingestion-spec.md) است. `layout.schema_version=1`، عرض و ارتفاع مرجع عدد صحیح مثبت، `body_top` در ارتفاع و `row_height` مثبت و در تصویر است. آرایهٔ `columns` ۱ تا ۶۴ ستون با `column_key` یکتای ASCII و `0 <= x1 < x2 <= reference_width` دارد. `field_mapping` شیء بسته برای همین ستون‌هاست و هر مقدار `target` یکتا از مسیرهای مخاطب یا `custom.<attribute_key>` و `recognition_profile` یکی از `NUMERIC_PHONE`، `NUMERIC_AGE` یا `PERSIAN_TEXT` است. دقیقاً یک مقصد شماره لازم است. برای سن موجود در عکس، مقصد ورودی `birth_year` با `NUMERIC_AGE` است و Core سال تخمینی و `age_recorded_at` را می‌سازد. حداکثر اندازه و MIME در ingest و با بررسی بایت‌های واقعی کنترل می‌شود. فایل یا محتوای استخراج از شبکهٔ خصوصی خارج نمی‌شود.
 
 نام `batch_id` در path و پاسخ alias صریح `import_batch_id` در SPEC-02 است. `staged_row_id` در path به `staged_contact_id` اشاره می‌کند. `BatchStatus` فقط `UPLOADED`، `PREPROCESSING`، `EXTRACTING`، `READY_FOR_REVIEW`، `COMMITTING`، `COMPLETED`، `FAILED`، `CANCELLED` است. `row_classification` فقط `NEW`، `IN_BATCH_DUPLICATE`، `EXACT_DUPLICATE`، `CONFLICT_UPDATE` یا `INVALID` است. `approval_decision` فقط `PENDING`، `APPROVED` یا `REJECTED` است. خروجی خام فقط به بازبین همان دسته و URL پیش‌نمایش فقط در API خصوصی عرضه می‌شود. `image_preview_ref` مسیر Core است و کلید MinIO یا URL عمومی/امضاشدهٔ مخزن در پاسخ HTTP وجود ندارد.
 
@@ -2743,7 +2799,7 @@ scope کمپین و snapshot انتشار بررسی می‌شود. پیش از 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `template_id` | multipart text / uuidv7 | Y | نسخهٔ فعال قالب |
-| `images` | multipart binary[] | Y | ۱ تا ۱۰ فایل JPEG/PNG/WebP، حداکثر ۱۰ MiB برای هر فایل و ۵۰ MiB مجموع |
+| `images` | multipart binary[] | Y | ۱ تا ۱۰ فایل با MIME `image/jpeg`، `image/png`، `image/webp`، `image/heic` یا `image/heif`، حداکثر ۱۰ MiB برای هر فایل و ۵۰ MiB مجموع |
 | `Idempotency-Key` | header/UUIDv4 | Y | fingerprint از قالب و ترتیب SHA-256 بایت فایل‌ها |
 
 
@@ -2765,7 +2821,7 @@ Content-Type: image/jpeg
 --ocr-example--
 ```
 
-محدودیت‌ها پیش‌فرض پیشنهادی API-ASM-03 هستند. محتوای ناسازگار با MIME رد می‌شود. هش یکسان در batch دوباره وارد صف نمی‌شود و به همان تصویر نسبت داده می‌شود. تکرار بین batch به شکل `duplicate_image_warnings` و فقط با شناسهٔ مجاز نشان داده می‌شود. ذخیرهٔ خصوصی تصویر، ثبت دسته و outbox پیش از 202 هستند.
+محدودیت‌ها پیش‌فرض پیشنهادی API-ASM-03 هستند. محتوای ناسازگار با MIME رد می‌شود. `HEIC/HEIF` پس از بررسی نوع واقعی و کران decode، در شبکهٔ داخلی decode و برای preview به JPEG/PNG تبدیل می‌شود. تماس بیرونی یا بارگذاری در سرویس تبدیل مجاز نیست. هش یکسان در batch دوباره وارد صف نمی‌شود و به همان تصویر نسبت داده می‌شود. تکرار بین batch به شکل `duplicate_image_warnings` و فقط با شناسهٔ مجاز نشان داده می‌شود. ذخیرهٔ خصوصی تصویر، ثبت دسته و outbox پیش از 202 هستند.
 
 **`202 Accepted`** `OcrBatch` با `Location` خصوصی جزئیات همان batch.
 
@@ -2952,7 +3008,7 @@ GET /api/v1/ocr/batches/0193a7b0-1000-7000-8000-000000000013/images/0193a7b0-100
 Accept: image/jpeg
 ```
 
-Core پس از کنترل رابطهٔ تصویر و دسته، فایل خصوصی بررسی‌شده را stream می‌کند. خروجی مستقیم MinIO یا presigned URL به مرورگر داده نمی‌شود.
+Core پس از کنترل رابطهٔ تصویر و دسته، فایل خصوصی بررسی‌شده را stream می‌کند. برای منبع `HEIC/HEIF`، preview فقط مشتق JPEG/PNG بررسی‌شده است. تراکنش `COMPLETED` یا `CANCELLED` preview را فوراً می‌بندد. تا احراز حذف، preview پاسخ `404 ERR-OCR-004` می‌دهد. پس از احراز حذف برای عامل مجاز، پاسخ `410 ERR-OCR-005` است. خروجی مستقیم MinIO یا presigned URL به مرورگر داده نمی‌شود.
 
 **`200 OK`** `OcrImage` بایت تصویر با `Content-Type: image/jpeg`, `image/png` یا `image/webp` و `Cache-Control: no-store` مطابق فایل تأییدشده.
 
@@ -3205,9 +3261,9 @@ URI نوع خطا URN ثابت است. برای روش نامجاز روی مس�
 
 | ID | موضوع |
 | --- | --- |
-| `API-OQ-01` | **Closed (Supervisor Ruling — Applied in `SPEC-04D`)**. `Referrer-Policy: no-referrer` و UTM سطح کمپین فاقد PII پیش‌فرض اجباری MVP هستند. `attach_opaque_click_token` به‌صورت اختیاری با پیش‌فرض `false` تعریف شده است. `true` فقط روی دامنهٔ داخلی First-Party در allowlist Self-Hosted Matomo مجاز است و `sms_cid` توکن غیرترتیبی و غیرقابل معکوس با نگاشت داخلی است. مقصد دیگر `422 ERR-CMP-001` می‌گیرد. PII خام وارد URL، UTM یا رویداد Matomo/GA4 نمی‌شود. فعال‌سازی این گزینه به همگام‌سازی ذخیره و projection زیر `CHORE-SPEC-SYNC` وابسته است. [SPEC-04D](04-module-shortlink-analytics-spec.md) |
+| `API-OQ-01` | **Closed (Supervisor Ruling — Applied in `SPEC-04D`)**. `Referrer-Policy: no-referrer` و UTM سطح کمپین فاقد PII پیش‌فرض اجباری MVP هستند. `attach_opaque_click_token` به‌صورت اختیاری با پیش‌فرض `false` تعریف شده است. `true` فقط روی دامنهٔ داخلی First-Party در allowlist Self-Hosted Matomo مجاز است و `sms_cid` توکن غیرترتیبی و غیرقابل معکوس با نگاشت داخلی است. مقصد دیگر `422 ERR-CMP-001` می‌گیرد. PII خام وارد URL، UTM یا رویداد Matomo/GA4 نمی‌شود. ذخیرهٔ flag، allowlist و projection توکن اختیاری `VARCHAR(32)` در [SPEC-02](02-data-model-and-lifecycles.md) همگام شده‌اند. [SPEC-04D](04-module-shortlink-analytics-spec.md) |
 | `API-OQ-02` | fixture هر حساب، پروفایل امضای بومی، allowlist IP و نگاشت وضعیت DLR باید روی حساب واقعی تایید شوند. fallback تطبیق، poller مصوب است. |
-| `API-OQ-03` | حق استثنای سقف بودجه، معیار تازگی مانده و سیاست قطعی رفتار با blacklist به تایید مالک عملیات نیاز دارند. رابط launch تا تصویب استثنا، سقف مؤثر و مانده را enforce می‌کند. |
+| `API-OQ-03` | کنترل سیاست blacklist و استثنای سقف تکرار در `API-CMP-01/04/06` تعریف شده‌اند. استثنای سقف بودجه در انتظار تأیید مالک عملیات است. launch سقف مؤثر و مانده را طبق `SPEC-04B` کنترل می‌کند. |
 | `API-ASM-01` | [ASSUMPTION - Pending Supervisor Confirmation] سهمیه‌های HTTP پیشنهادی، تلورانس امضای DLR و بازنمایی امن receipt کلید یک‌بارصدور در `60 s` به آزمون بار و امنیت نیاز دارند. پیش‌فرض‌های مصوب OTP قابل تنظیم باقی می‌مانند. |
 | `API-ASM-02` | [ASSUMPTION - Pending Supervisor Confirmation] الگوی سازمانی OIDC/PKCE، اتصال CSRF و طول عمر JWT/refresh پیشنهاد شده‌اند. IdP و مسیر callback نیاز به تایید دارند. |
 | `API-ASM-03` | [ASSUMPTION - Pending Supervisor Confirmation] حدود AST، payload الگو، کم‌اطمینانی تصویر، MIME، شمار فایل و اندازهٔ بارگذاری اعداد آغاز آزمون‌اند. |
