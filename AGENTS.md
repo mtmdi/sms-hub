@@ -5,11 +5,22 @@ Internal single-tenant **Iranian SMS Marketing Platform, Organizational OTP Gate
 
 ## 2. Multi-Agent Governance Protocol
 - **Architect & Supervisor (Gemini):** Defines architecture, reviews outputs, approves ADRs, and issues scoped English task prompts.
-- **Execution Agent (Codex):** Implements specifications, code, migrations, and tests strictly within the scope of the active prompt.
+- **Execution Agents (Codex / Antigravity Hydrogen):** Authorized scoped-branch execution agents that implement specifications, code, migrations, and tests strictly within the scope of the active prompt under Gemini Supervisor and `enterprise-git-governance`.
 - **Source of Truth Hierarchy:**
   1. Approved Architecture Decision Records (`docs/adrs/`)
   2. Approved Modular Specifications (`docs/specs/`)
   3. Project Domain & Engineering Skills (`.agents/skills/`)
+
+## 2.1. Execution Environment & Infrastructure Topology
+1. **Documentation & Repository Control Workspace (macOS):** `/Users/ahmad/Desktop/work/sms-hub` (retires `/Users/ahmad/Desktop/work/crm`). Remains the authoritative workspace for maintaining all documentation, specs (`docs/specs/*`), ADRs (`docs/adrs/*`), `AGENTS.md`, `docs/PROGRESS-LOG.md`, `.agents/skills/*`, and Git/PR operations over SSH (`git@github.com:mtmdi/sms-hub.git`).
+2. **Application Runtime Host (SSH alias: `SMS-hub`, `192.168.1.28`):** Used **strictly for executing/running the `sms-hub` application stack** and its non-DB containerized services (`api`, `redirector`, `worker-otp`, `worker-bulk`, `worker-analytics`, isolated Python `ocr-worker` in `ocr_isolated` with `egress=DENY ALL`, React `web` build/serve, RabbitMQ, `redis-otp`, `redis-edge`, private MinIO, and Self-Hosted Matomo). NOT used as the documentation authoring host, and MUST NOT host a local PostgreSQL container.
+3. **Shared Single-Instance Database Host (SSH alias: `postgress`, `192.168.1.27`):** Existing shared single-instance PostgreSQL 16 host already serving other organizational applications. Hosts BOTH `smshub_dev` and `smshub_prod` as separate logical databases inside the **same existing PostgreSQL instance** (ZERO hard cluster/instance separation, ZERO secondary port `5433`, and ZERO changes to shared host/cluster-wide configs).
+
+### Shared Database Safety Guardrails (Hard Rules for Codex & Antigravity Hydrogen)
+- **Dev-Only Agent Access:** Execution agents MUST ONLY connect to `smshub_dev` using dedicated `smshub_dev_*` credentials (`smshub_dev_app`, `smshub_dev_migrator`, `smshub_dev_edge_ro`).
+- **Strict Production & Co-Hosted DB Isolation:** Execution agents MUST NEVER connect to, query, migrate, seed, or run tests against `smshub_prod` or ANY other organizational application's database on `postgress`.
+- **Zero Shared-Instance Reconfiguration:** Execution agents MUST NEVER alter shared instance or server configuration files (`postgresql.conf`, `pg_hba.conf`, host firewall rules, or global cluster parameters) or restart the PostgreSQL service on `postgress`. Isolation is strictly logical at the database and `sms-hub` role level (`CONNECTION LIMIT`, `statement_timeout`, `REVOKE CONNECT ... FROM PUBLIC`, and client-side TLS compatible with existing server settings).
+- **Zero Prod-to-Dev PII Copy:** Execution agents MUST NEVER copy unmasked production PII from `smshub_prod` into `smshub_dev`.
 
 ## 3. Mandatory Project Skills (`.agents/skills/`)
 Before designing, writing specs, reviewing architecture, or writing code, load the relevant skill(s) and ONLY the reference files required for the current task:
@@ -27,7 +38,7 @@ Before designing, writing specs, reviewing architecture, or writing code, load t
    - `references/git-guardrails.md`
    - `references/version-control-strategy.md`
 
-## 4. Non-Negotiable Engineering Rules for Codex
+## 4. Non-Negotiable Engineering Rules for Execution Agents (Codex & Antigravity Hydrogen)
 - **Strict Scope Adherence:** Never expand scope beyond the active task prompt. If you detect a missing requirement or conflicting spec, stop and flag it under `Open Questions` instead of guessing silently.
 - **No Premature Tech-Stack Lock-In:** Do not hardcode frameworks, databases, or brokers in requirements/specs until locked by an accepted ADR in `docs/adrs/`.
 - **Six Domain Invariants:** Never violate OTP-vs-Bulk queue/line isolation, canonical `+989XXXXXXXXX` phone normalization, rendered-message UCS-2 part calculation, `302` bot-filtered non-PII short links, staging-first OCR ingestion, or immutable cost ledgers.
