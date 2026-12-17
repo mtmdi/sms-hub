@@ -29,5 +29,10 @@ BEGIN
 END
 $$;
 
+\if :{?app_role}
+\else
+\set app_role smshub_dev_app
+\endif
+
 REVOKE ALL ON FUNCTION public.ocr_lookup_dictionaries(jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.ocr_lookup_dictionaries(jsonb) TO smshub_ocr, smshub_crm;
+GRANT EXECUTE ON FUNCTION public.ocr_lookup_dictionaries(jsonb) TO :"app_role";

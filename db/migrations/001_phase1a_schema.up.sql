@@ -1,10 +1,30 @@
+\if :{?edge_ro_role}
+\else
+\set edge_ro_role smshub_dev_edge_ro
+\endif
+\if :{?app_role}
+\else
+\set app_role smshub_dev_app
+\endif
+
 SET LOCAL search_path = public, pg_catalog;
 SET LOCAL TIME ZONE 'UTC';
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE EXTENSION IF NOT EXISTS btree_gin;
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+DO $extensions$
+DECLARE
+    ext text;
+BEGIN
+    FOREACH ext IN ARRAY ARRAY['pgcrypto', 'pg_trgm', 'btree_gin', 'btree_gist'] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = ext) THEN
+            BEGIN
+                EXECUTE format('CREATE EXTENSION IF NOT EXISTS %I', ext);
+            EXCEPTION WHEN insufficient_privilege THEN
+                RAISE EXCEPTION 'Missing PostgreSQL extension "%". Have a DBA run infra/postgres/bootstrap/01_smshub_dev_db_and_roles.sql first.', ext;
+            END;
+        END IF;
+    END LOOP;
+END
+$extensions$;
 
 CREATE DOMAIN phone_e164_t AS TEXT COLLATE "C" CHECK (VALUE ~ '^[+]989[0-9]{9}$');
 CREATE TYPE contact_gender AS ENUM ('MALE', 'FEMALE', 'OTHER', 'UNKNOWN');
@@ -910,11 +930,6 @@ SELECT short_code, destination_url, utm_params, opaque_click_token, expires_at
 FROM public.edge_short_links
 WHERE is_active;
 
-ALTER VIEW public.v_edge_short_links OWNER TO smshub_edge_owner;
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, smshub_edge_ro;
-GRANT SELECT ON public.edge_short_links TO smshub_edge_owner;
-GRANT SELECT ON public.v_edge_short_links TO smshub_edge_ro;
-
 -- Each relay can claim its own lane without access to the outbox parent.
 CREATE TABLE message_outbox_otp_dispatch PARTITION OF message_outbox FOR VALUES IN ('OTP_DISPATCH');
 CREATE TABLE message_outbox_otp_dlr PARTITION OF message_outbox FOR VALUES IN ('OTP_DLR');
@@ -962,51 +977,16 @@ BEGIN
 END
 $$;
 
-REVOKE ALL ON FUNCTION public.ensure_monthly_partitions(integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.ensure_monthly_partitions(integer) TO smshub_maintenance;
 SELECT public.ensure_monthly_partitions();
 
-GRANT SELECT ON iran_provinces, iran_cities TO smshub_crm, smshub_ocr;
-GRANT SELECT, INSERT, UPDATE ON contacts, custom_attribute_definitions, tags, segments, admin_users TO smshub_crm;
-GRANT SELECT, INSERT, DELETE ON contact_tags TO smshub_crm;
-GRANT SELECT, INSERT ON consent_audit_logs TO smshub_crm;
-GRANT SELECT, INSERT ON audit_logs TO smshub_crm, smshub_otp, smshub_bulk, smshub_dlr, smshub_ocr;
-GRANT SELECT (contact_id, phone_e164, opt_out_marketing, telecom_blacklisted, deleted_at) ON contacts TO smshub_bulk;
-GRANT SELECT ON sms_providers, sms_sender_lines, provider_tariffs TO smshub_otp, smshub_bulk, smshub_dlr;
-GRANT SELECT ON otp_client_apps, otp_templates TO smshub_otp;
-GRANT SELECT, INSERT, UPDATE ON otp_dispatch_keys, otp_dispatches TO smshub_otp;
-GRANT SELECT, INSERT, UPDATE ON campaigns, campaign_recipients, short_links TO smshub_bulk;
-GRANT SELECT ON first_party_tracking_domains TO smshub_bulk, smshub_edge_publisher;
-GRANT SELECT, INSERT, UPDATE ON first_party_tracking_domains TO smshub_crm;
-GRANT SELECT, INSERT, UPDATE ON sms_dispatch_attempts TO smshub_otp, smshub_bulk, smshub_dlr;
-GRANT SELECT, INSERT, UPDATE ON sms_dlr_events TO smshub_dlr;
-GRANT SELECT, INSERT ON sms_cost_ledger TO smshub_otp, smshub_bulk, smshub_dlr;
-ALTER TABLE sms_dispatch_attempts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE sms_cost_ledger ENABLE ROW LEVEL SECURITY;
-CREATE POLICY sms_attempts_otp_lane ON sms_dispatch_attempts TO smshub_otp
-    USING (traffic_type = 'OTP');
-CREATE POLICY sms_attempts_bulk_lane ON sms_dispatch_attempts TO smshub_bulk
-    USING (traffic_type = 'CAMPAIGN');
-CREATE POLICY sms_attempts_reconciliation ON sms_dispatch_attempts TO smshub_dlr USING (true);
-CREATE POLICY sms_cost_otp_lane ON sms_cost_ledger TO smshub_otp USING (traffic_type = 'OTP');
-CREATE POLICY sms_cost_bulk_lane ON sms_cost_ledger TO smshub_bulk USING (traffic_type = 'CAMPAIGN');
-CREATE POLICY sms_cost_reconciliation ON sms_cost_ledger TO smshub_dlr USING (true);
-GRANT SELECT (short_code, campaign_id, campaign_recipient_id, contact_id) ON short_links TO smshub_analytics;
-GRANT SELECT (campaign_id, campaign_recipient_id, contact_id, snapshot_revision, profile_snapshot, dlr_status, dispatched_at)
-    ON campaign_recipients TO smshub_analytics;
-GRANT SELECT, INSERT, UPDATE (matomo_forwarded_at) ON click_events TO smshub_analytics;
-GRANT SELECT, INSERT, UPDATE ON event_dedup_keys TO smshub_analytics, smshub_otp, smshub_bulk, smshub_dlr;
-GRANT SELECT, INSERT, UPDATE, DELETE ON edge_short_links TO smshub_edge_publisher;
-GRANT SELECT, INSERT, UPDATE ON ocr_table_templates, import_batches, import_source_images, staged_contacts TO smshub_ocr;
-GRANT SELECT ON import_batches, staged_contacts TO smshub_crm;
-GRANT INSERT ON message_outbox_otp_dispatch TO smshub_otp;
-GRANT INSERT ON message_outbox_otp_dlr, message_outbox_bulk_dlr TO smshub_dlr;
-GRANT INSERT ON message_outbox_bulk_dispatch TO smshub_bulk;
-GRANT INSERT ON message_outbox_click_forward TO smshub_analytics;
-GRANT INSERT ON message_outbox_ocr_extract TO smshub_ocr;
-GRANT SELECT, UPDATE ON message_outbox_otp_dispatch TO smshub_relay_otp_dispatch;
-GRANT SELECT, UPDATE ON message_outbox_otp_dlr TO smshub_relay_otp_dlr;
-GRANT SELECT, UPDATE ON message_outbox_bulk_dispatch TO smshub_relay_bulk_dispatch;
-GRANT SELECT, UPDATE ON message_outbox_bulk_dlr TO smshub_relay_bulk_dlr;
-GRANT SELECT, UPDATE ON message_outbox_click_forward TO smshub_relay_click_forward;
-GRANT SELECT, UPDATE ON message_outbox_ocr_extract TO smshub_relay_ocr_extract;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, :"edge_ro_role";
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, :"edge_ro_role";
+REVOKE ALL ON public.edge_short_links FROM PUBLIC, :"edge_ro_role";
+GRANT SELECT ON public.v_edge_short_links TO :"edge_ro_role";
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_role";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_role";
+REVOKE UPDATE, DELETE, TRUNCATE ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger FROM :"app_role";
+GRANT SELECT, INSERT ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger TO :"app_role";
+
+REVOKE ALL ON FUNCTION public.ensure_monthly_partitions(integer) FROM PUBLIC, :"edge_ro_role", :"app_role";
