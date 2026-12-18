@@ -3,18 +3,40 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
+)
+
+var (
+	// ErrLocalIDLookupUnsupported is returned by provider adapters whose wire contract
+	// does not support deterministic lookup by client-assigned local_id.
+	ErrLocalIDLookupUnsupported = errors.New("provider does not support local_id lookup")
+
+	// ErrPromotionalLineForbiddenForOTP enforces INV-001 OTP-vs-Bulk line bulkhead.
+	ErrPromotionalLineForbiddenForOTP = errors.New("promotional sender line is forbidden for OTP dispatch")
+
+	// ErrLocalIDNotFound indicates a deterministic provider confirmation that local_id was never enqueued.
+	ErrLocalIDNotFound = errors.New("local_id deterministically not found at provider")
 )
 
 // ProviderCode identifies supported Iranian SMS gateway providers.
 type ProviderCode string
 
 const (
+	ProviderAsanak          ProviderCode = "ASANAK"
 	ProviderKavenegar       ProviderCode = "KAVENEGAR"
 	ProviderMeliPayamak     ProviderCode = "MELIPAYAMAK"
 	ProviderFarazSMSIPPanel ProviderCode = "FARAZSMS_IPPANEL"
 	ProviderSMSIR           ProviderCode = "SMS_IR"
 	ProviderGhasedak        ProviderCode = "GHASEDAK"
+)
+
+// LineType classifies Iranian SMS sender lines (INV-001).
+type LineType string
+
+const (
+	LineTypeServicePattern LineType = "SERVICE_PATTERN"
+	LineTypePromotional    LineType = "PROMOTIONAL"
 )
 
 // NormalizedProviderErrorClass defines the 8 canonical provider error classes
@@ -35,6 +57,7 @@ const (
 // NormalizedProviderError captures deterministic or ambiguous gateway outcomes.
 type NormalizedProviderError struct {
 	Class                 NormalizedProviderErrorClass `json:"class"`
+	ConfirmedNotEnqueued  bool                         `json:"confirmed_not_enqueued"`
 	DeterministicRejected bool                         `json:"deterministic_rejected"`
 	Ambiguous             bool                         `json:"ambiguous"`
 	ProviderStatusCode    string                       `json:"provider_status_code,omitempty"`
@@ -52,6 +75,7 @@ type BulkDispatchItem struct {
 // BulkDispatchRequest is passed by worker-bulk to a promotional SmsProviderPort adapter.
 type BulkDispatchRequest struct {
 	LineNumber     string             `json:"line_number"`
+	LineType       LineType           `json:"line_type,omitempty"`
 	CredentialsRef string             `json:"credentials_ref"`
 	Items          []BulkDispatchItem `json:"items"`
 }
@@ -68,10 +92,13 @@ type BulkDispatchResult struct {
 type PatternOTPRequest struct {
 	LocalID        string            `json:"local_id"`
 	LineNumber     string            `json:"line_number"`
+	LineType       LineType          `json:"line_type"`
+	AccountGroupID string            `json:"account_group_id,omitempty"`
 	CredentialsRef string            `json:"credentials_ref"`
 	RecipientE164  string            `json:"recipient_e164"`
 	PatternCode    string            `json:"pattern_code"`
-	Tokens         map[string]string `json:"tokens"`
+	RenderedText   string            `json:"-"`
+	Tokens         map[string]string `json:"-"`
 	Timeout        time.Duration     `json:"timeout"`
 }
 
@@ -105,13 +132,15 @@ type AccountBalanceResult struct {
 	CheckedAt  time.Time `json:"checked_at"`
 }
 
-// SmsProviderPort is implemented by adapters for Kavenegar, MeliPayamak,
+// SmsProviderPort is implemented by adapters for Asanak, Kavenegar, MeliPayamak,
 // FarazSMS/IPPanel, SMS.ir, and Ghasedak. All +989XXXXXXXXX conversion happens
 // strictly inside the concrete adapter.
 type SmsProviderPort interface {
 	Provider() ProviderCode
+	SupportsLocalIDLookup() bool
 	SendBulk(ctx context.Context, req BulkDispatchRequest) ([]BulkDispatchResult, error)
 	SendPatternOTP(ctx context.Context, req PatternOTPRequest) (PatternOTPResult, error)
+	LookupByLocalID(ctx context.Context, credentialsRef, localID string) (DeliveryStatusResult, error)
 	FetchDeliveryStatus(ctx context.Context, query DeliveryStatusQuery) (DeliveryStatusResult, error)
 	GetAccountBalance(ctx context.Context, credentialsRef string) (AccountBalanceResult, error)
 	NormalizeError(err error) NormalizedProviderError
