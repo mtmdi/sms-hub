@@ -577,7 +577,7 @@ GRANT SELECT ON v_edge_short_links TO edge_redirector;
 | Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | `provider_id` | `UUID` | `N` | — | PK، UUIDv7 | `I0` | شناسهٔ حساب ارائه‌دهنده |
-| `provider_code` | `VARCHAR(32)` | `N` | — | KAVENEGAR، MELIPAYAMAK، FARAZSMS_IPPANEL، SMS_IR یا GHASEDAK | `I0` | آداپتور |
+| `provider_code` | `VARCHAR(32)` | `N` | — | KAVENEGAR، MELIPAYAMAK، FARAZSMS_IPPANEL، SMS_IR، GHASEDAK یا ASANAK | `I0` | آداپتور |
 | `account_key` | `VARCHAR(64)` | `N` | — | کلید ASCII، UNIQUE همراه provider_code | `I0` | شناسهٔ داخلی حساب |
 | `account_line_type` | `sms_line_type` | `N` | — | از زمان فعال‌سازی ثابت | `I0` | جداسازی حساب و خط |
 | `credentials_ref` | `TEXT` | `N` | — | ارجاع رمزگذاری‌شده در secret store و ACL همان مسیر | `S1` | credential واقعی در PostgreSQL نیست |
