@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Phase 1A & 1B
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 safe ref)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install sqlc v1.31.1
+        run: |
+          curl -fsSL "https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz" -o /tmp/sqlc.tar.gz
+          tar -xzf /tmp/sqlc.tar.gz -C /usr/local/bin sqlc
+          rm -f /tmp/sqlc.tar.gz
+          sqlc version
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Phase 1A static & safety checks
+        run: make verify-phase1a
+
+      - name: Validate Docker Compose runtime & app overlays
+        run: |
+          cp .env.example .env
+          trap 'rm -f .env' EXIT
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.apps.yml config --quiet
+
+      - name: Verify sqlc codegen has zero drift
+        run: |
+          sqlc generate -f sqlc.yaml
+          git diff --exit-code internal/platform/db/sqlcgen
+
+      - name: Run Go vet, build, and race tests
+        run: |
+          go vet ./...
+          go build ./...
+          go test -race -v ./...
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Run Phase 1B full verification suite
+        run: make verify-phase1b

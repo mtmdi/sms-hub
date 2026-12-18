@@ -97,9 +97,11 @@ abort("ERROR: edge_shortlinks.sql must query public.v_edge_short_links") unless 
 end
 
 models_go = File.read("internal/platform/db/sqlcgen/models.go", encoding: "UTF-8")
+edge_struct = models_go[/type VEdgeShortLink struct \{.*?\}/m]
+abort("ERROR: missing VEdgeShortLink struct in models.go") unless edge_struct
 edge_go = File.read("internal/platform/db/sqlcgen/edge_shortlinks.sql.go", encoding: "UTF-8")
 %w[ContactID Phone FullName].each do |pii|
-  abort("ERROR: VEdgeShortLink/GetEdgeShortLinkByCodeRow must not contain #{pii}") if models_go.include?(pii) || edge_go.include?(pii)
+  abort("ERROR: VEdgeShortLink/edge_shortlinks.sql.go must not contain #{pii}") if edge_struct.include?(pii) || edge_go.include?(pii)
 end
 
 redir_go = File.read("cmd/redirector/main.go", encoding: "UTF-8")
@@ -137,10 +139,20 @@ puts "PASS: docker-compose.apps.yml enforces 0 Postgres, ocr_isolated-only ocr-w
 '
 
 if command -v "$DOCKER" >/dev/null 2>&1; then
-  "$DOCKER" compose -f docker-compose.yml -f docker-compose.apps.yml config --quiet
+  compose_env=".env.example"
+  [ -f .env ] && compose_env=".env"
+  "$DOCKER" compose --env-file "$compose_env" -f docker-compose.yml -f docker-compose.apps.yml config --quiet
   echo "PASS: docker compose config merge (docker-compose.yml + docker-compose.apps.yml)"
 else
   echo "SKIP: docker CLI not installed on this host; compose CLI merge skipped"
+fi
+
+if command -v "$SQLC" >/dev/null 2>&1; then
+  "$SQLC" generate -f sqlc.yaml
+  git diff --exit-code internal/platform/db/sqlcgen
+  echo "PASS: sqlc generate produced zero drift in internal/platform/db/sqlcgen"
+else
+  echo "SKIP: sqlc not installed on this host; sqlc drift check skipped"
 fi
 
 echo "==> [Phase 1B] Step 5: Running zero-egress Python OCR worker tests..."
