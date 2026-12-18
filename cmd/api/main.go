@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,10 +13,17 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mtmdi/sms-hub/internal/adapters/sms/asanak"
+	"github.com/mtmdi/sms-hub/internal/modules/auth"
+	"github.com/mtmdi/sms-hub/internal/modules/otp"
+	"github.com/mtmdi/sms-hub/internal/platform/broker"
+	"github.com/mtmdi/sms-hub/internal/platform/cache"
 	"github.com/mtmdi/sms-hub/internal/platform/config"
 	"github.com/mtmdi/sms-hub/internal/platform/db"
 	"github.com/mtmdi/sms-hub/internal/platform/httpx"
 	"github.com/mtmdi/sms-hub/internal/platform/logger"
+	"github.com/mtmdi/sms-hub/internal/ports"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -35,6 +44,42 @@ func main() {
 	}
 	defer pool.Close()
 
+	redisOpts, err := redis.ParseURL(cfg.RedisOTPURL)
+	if err != nil {
+		log.Error("invalid REDIS_OTP_URL", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	redisOTP := redis.NewClient(redisOpts)
+	defer func() { _ = redisOTP.Close() }()
+
+	aeadKey, err := resolveAEADKey(cfg)
+	if err != nil {
+		log.Error("invalid OTP AEAD configuration", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	asanakAdapter, err := asanak.New(asanak.Config{
+		ResolveCreds: envAsanakCredentialsResolver,
+	})
+	if err != nil {
+		log.Error("failed to initialize asanak adapter", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	otpRepo := otp.NewPostgresRepository(pool, map[ports.ProviderCode]ports.SmsProviderPort{
+		ports.ProviderAsanak: asanakAdapter,
+	})
+	otpStore := cache.NewRedisOTPStore(redisOTP)
+	otpQueue := broker.NewRabbitMQOTPQueue(cfg.RabbitMQOTPURL)
+	otpSvc := otp.NewService(otp.ServiceConfig{
+		AuthPepper:       []byte(cfg.OTPAuthPepper),
+		AuthPepperKeyID:  cfg.OTPAuthPepperKeyID,
+		AEADKey:          aeadKey,
+		AEADKeyID:        cfg.OTPAEADKeyID,
+		LocalIDLookupCap: time.Duration(cfg.OTPLookupCapMs) * time.Millisecond,
+		Logger:           log,
+	}, otpRepo, otpStore, otpQueue, nil)
+
 	router := chi.NewRouter()
 	router.Use(httpx.SecurityHeaders)
 
@@ -50,11 +95,15 @@ func main() {
 		defer cancel()
 		if err := pool.Ping(pingCtx); err != nil {
 			httpx.WriteProblem(w, r, httpx.ProblemDetails{
-				Title:     "Service Unavailable",
-				Status:    http.StatusServiceUnavailable,
-				Detail:    "primary postgresql readiness probe failed",
-				ErrorCode: "ERR-SYS-003",
-				TraceID:   r.Header.Get("X-Request-Id"),
+				Title: "Service Unavailable", Status: http.StatusServiceUnavailable,
+				Detail: "primary postgresql readiness probe failed", ErrorCode: "ERR-SYS-010", TraceID: r.Header.Get("X-Request-Id"),
+			})
+			return
+		}
+		if err := redisOTP.Ping(pingCtx).Err(); err != nil {
+			httpx.WriteProblem(w, r, httpx.ProblemDetails{
+				Title: "Service Unavailable", Status: http.StatusServiceUnavailable,
+				Detail: "redis-otp readiness probe failed", ErrorCode: "ERR-SYS-010", TraceID: r.Header.Get("X-Request-Id"),
 			})
 			return
 		}
@@ -64,23 +113,35 @@ func main() {
 		})
 	})
 
+	bearerMW := auth.BearerAuthMiddleware([]byte(cfg.AdminJWTSecret), time.Now)
+	router.With(bearerMW).Get("/api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		claims, _ := auth.AdminFromContext(r.Context())
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"admin_user_id": claims.UserID,
+			"display_name":  claims.DisplayName,
+			"roles":         claims.Roles,
+			"is_active":     true,
+		})
+	})
+
+	apiKeyMW := auth.APIKeyAuthMiddleware(
+		otpRepo.APIKeyLookup,
+		[]auth.PepperVersion{{KeyID: cfg.OTPAuthPepperKeyID, Secret: []byte(cfg.OTPAuthPepper)}},
+		"otp:send",
+	)
+	otp.RegisterOTPRoutes(router, otpSvc, apiKeyMW)
+	otp.RegisterAdminOTPRoutes(router, otpSvc, bearerMW)
+
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, r, httpx.ProblemDetails{
-			Title:     "Not Found",
-			Status:    http.StatusNotFound,
-			Detail:    "route is scaffolded for Phase 1B; endpoint handlers land in Phases 2-6",
-			ErrorCode: "ERR-SYS-001",
-			TraceID:   r.Header.Get("X-Request-Id"),
+			Title: "Not Found", Status: http.StatusNotFound,
+			Detail: "endpoint implemented in subsequent roadmap phase", ErrorCode: "ERR-SYS-001", TraceID: r.Header.Get("X-Request-Id"),
 		})
 	})
 
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           router,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		Addr: cfg.HTTPAddr, Handler: router,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 
 	go func() {
@@ -98,4 +159,27 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Error("graceful shutdown error", slog.String("error", err.Error()))
 	}
+}
+
+func resolveAEADKey(cfg config.Config) ([]byte, error) {
+	if cfg.OTPAEADKeyHex != "" {
+		b, err := hex.DecodeString(cfg.OTPAEADKeyHex)
+		if err != nil || len(b) != 32 {
+			return nil, errors.New("OTP_AEAD_KEY_HEX must decode to 32 bytes")
+		}
+		return b, nil
+	}
+	if cfg.Env == "development" {
+		sum := sha256.Sum256([]byte("dev-aead:" + cfg.OTPAuthPepper))
+		return sum[:], nil
+	}
+	return nil, errors.New("OTP_AEAD_KEY_HEX is required outside development")
+}
+
+func envAsanakCredentialsResolver(_ context.Context, _ string) (asanak.Credentials, error) {
+	return asanak.Credentials{
+		Username:       os.Getenv("ASANAK_USERNAME"),
+		Password:       os.Getenv("ASANAK_PASSWORD"),
+		AccountGroupID: os.Getenv("ASANAK_ACCOUNT_GROUP_ID"),
+	}, nil
 }
