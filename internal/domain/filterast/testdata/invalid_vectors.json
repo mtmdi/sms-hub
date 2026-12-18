@@ -1,0 +1,53 @@
+[
+  {
+    "id": "AST-ERR-01",
+    "raw_json": "{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE' OR '1'='1\"}",
+    "error": "invalid_value"
+  },
+  {
+    "id": "AST-ERR-02",
+    "raw_json": "{\"op\":\"AND\",\"children\":[{\"op\":\"AND\",\"children\":[{\"op\":\"AND\",\"children\":[{\"op\":\"AND\",\"children\":[{\"op\":\"AND\",\"children\":[{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"}]}]}]}]}]}",
+    "error": "max_depth"
+  },
+  {
+    "id": "AST-ERR-03",
+    "raw_json": "{\"op\":\"AND\",\"children\":[{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"},{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"}]}",
+    "options": {"max_predicates": 10},
+    "error": "max_predicates"
+  },
+  {
+    "id": "AST-ERR-04",
+    "raw_json": "{\"op\":\"AND\",\"children\":[]}",
+    "error": "empty_group"
+  },
+  {
+    "id": "AST-ERR-05",
+    "raw_json": "{\"field\":\"custom.retired_code\",\"operator\":\"EQ\",\"value\":\"LEGACY\"}",
+    "error": "inactive_attr"
+  },
+  {
+    "id": "AST-ERR-06",
+    "raw_json": "{\"field\":\"custom.internal_note\",\"operator\":\"EQ\",\"value\":\"secret\"}",
+    "error": "not_filterable"
+  },
+  {
+    "id": "AST-ERR-07",
+    "raw_json": "{\"field\":\"gender\",\"operator\":\"GT\",\"value\":\"FEMALE\"}",
+    "error": "invalid_operator"
+  },
+  {
+    "id": "AST-ERR-08",
+    "raw_json": "{\"field\":\"computed_age\",\"operator\":\"BETWEEN\",\"value\":[50,20]}",
+    "error": "invalid_between"
+  },
+  {
+    "id": "AST-ERR-09",
+    "raw_json": "{\"op\":\"AND\",\"op\":\"OR\",\"children\":[{\"field\":\"gender\",\"operator\":\"EQ\",\"value\":\"FEMALE\"}]}",
+    "error": "duplicate_key"
+  },
+  {
+    "id": "AST-ERR-10",
+    "raw_json": "{\"field\":\"custom.bad' OR 1=1\",\"operator\":\"EQ\",\"value\":\"x\"}",
+    "error": "invalid_custom_key"
+  }
+]
