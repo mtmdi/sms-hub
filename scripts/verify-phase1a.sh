@@ -251,6 +251,19 @@ assert "ensure_monthly_partitions(months_ahead integer DEFAULT 3)" in sql
 assert "pg_advisory_xact_lock" in sql
 assert "'COMPLETED', 'CANCELLED', 'FAILED'" in sql
 
+# Validate incremental migration 002 (ASANAK provider_code enum extension + clean down rollback + Makefile order)
+mig002_up_path = Path("db/migrations/002_add_asanak_provider_code.up.sql")
+mig002_down_path = Path("db/migrations/002_add_asanak_provider_code.down.sql")
+assert mig002_up_path.exists() and mig002_down_path.exists(), "Missing migration 002 up/down files"
+mig002_up = mig002_up_path.read_text(encoding="utf-8")
+mig002_down = mig002_down_path.read_text(encoding="utf-8")
+assert not re.search(r"^\\", mig002_up + "\n" + mig002_down, flags=re.M), "Migration 002 must contain zero psql directives"
+assert "sms_providers_provider_code_check" in mig002_up and "'ASANAK'" in mig002_up, "Migration 002 up must add ASANAK to sms_providers_provider_code_check"
+assert "sms_providers_provider_code_check" in mig002_down and "'ASANAK'" not in mig002_down, "Migration 002 down must revert ASANAK cleanly"
+makefile_text = Path("Makefile").read_text(encoding="utf-8")
+assert "db/migrations/*.up.sql | LC_ALL=C sort" in makefile_text, "Makefile migrate-up must apply migrations in deterministic ascending order"
+assert "db/migrations/*.down.sql | LC_ALL=C sort -r" in makefile_text, "Makefile migrate-down must apply migrations in deterministic reverse-descending order"
+
 # 5. Validate non-invasive DBA bootstrap script
 bootstrap_path = Path("infra/postgres/bootstrap/01_smshub_dev_db_and_roles.sql")
 assert bootstrap_path.exists(), "Missing infra/postgres/bootstrap/01_smshub_dev_db_and_roles.sql"
