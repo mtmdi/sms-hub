@@ -16,10 +16,21 @@ jobs:
     name: Verify Phase 1A & 1B
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository (SHA-256 safe branch ref)
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Checkout repository (native SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            git fetch --no-tags --depth=1 origin "+refs/pull/${{ github.event.pull_request.number }}/head:refs/remotes/origin/pr-head"
+            git checkout --detach refs/remotes/origin/pr-head
+          else
+            git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+            git checkout --detach FETCH_HEAD
+          fi
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git rev-parse HEAD
 
       - name: Set up Go
         uses: actions/setup-go@v5
