@@ -2,9 +2,14 @@ DOCKER ?= docker
 COMPOSE = $(DOCKER) compose
 PSQL ?= psql
 PYTHON ?= python3
+RUBY ?= ruby
+GO ?= go
+SQLC ?= sqlc
+NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
-.PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a
+.PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
+	openapi-validate sqlc-generate build-go test-go test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -39,10 +44,13 @@ migrate-up: check-dev-db-guard
 	edge_ro="$${SMSHUB_DB_EDGE_RO_USER:-smshub_dev_edge_ro}"; \
 	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
 	for migration in db/migrations/*.up.sql; do \
+		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+	done; \
+	for grant in db/grants/*.sql; do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 \
 			-v edge_ro_role="$$edge_ro" \
 			-v app_role="$$app_role" \
-			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$grant"; \
 	done
 
 migrate-down: check-dev-db-guard
@@ -64,3 +72,29 @@ seed: check-dev-db-guard
 
 verify-phase1a:
 	DOCKER="$(DOCKER)" PSQL="$(PSQL)" PYTHON="$(PYTHON)" ./scripts/verify-phase1a.sh
+
+openapi-validate:
+	@"$(RUBY)" -EUTF-8 -ryaml -e 'YAML.safe_load(File.read("contracts/openapi.yaml", encoding: "UTF-8")); YAML.safe_load(File.read("contracts/asyncapi-queues.yaml", encoding: "UTF-8")); puts "PASS: contracts/openapi.yaml and contracts/asyncapi-queues.yaml valid YAML"'
+
+sqlc-generate:
+	@command -v "$(SQLC)" >/dev/null 2>&1 || { printf '%s\n' 'sqlc is not installed on this host.' >&2; exit 1; }
+	"$(SQLC)" generate -f sqlc.yaml
+
+build-go:
+	@command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }
+	"$(GO)" vet ./...
+	"$(GO)" build ./...
+
+test-go:
+	@command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }
+	"$(GO)" test -race ./...
+
+test-ocr:
+	"$(PYTHON)" -m unittest discover -s services/ocr-worker/tests -p "test_*.py" -v
+
+build-web:
+	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
+	"$(NPM)" --prefix web run typecheck && "$(NPM)" --prefix web run build
+
+verify-phase1b:
+	DOCKER="$(DOCKER)" PYTHON="$(PYTHON)" RUBY="$(RUBY)" NPM="$(NPM)" GO="$(GO)" SQLC="$(SQLC)" ./scripts/verify-phase1b.sh

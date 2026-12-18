@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Dashboard Design Semantic Tokens (calm neutral base, single blue accent, money green, warm attention hues) */
+:root {
+  --bg-canvas: #f8f9fa;
+  --bg-surface: #ffffff;
+  --border-subtle: #e9ecef;
+  --text-primary: #111315;
+  --text-muted: #5c6370;
+  --color-accent: #3e63dd;
+  --color-money: #1a7f4b;
+  --color-warning: #d97706;
+  --color-danger: #c92a2a;
+}
+
+.dark {
+  --bg-canvas: #0f1115;
+  --bg-surface: #171a21;
+  --border-subtle: #252a35;
+  --text-primary: #f1f3f5;
+  --text-muted: #9aa1ad;
+  --color-accent: #5c7cfa;
+  --color-money: #37b26c;
+  --color-warning: #f59f00;
+  --color-danger: #fa5252;
+}
+
+body {
+  font-family: "Vazirmatn", "IRANSansX", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ltr-token {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

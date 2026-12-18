@@ -204,9 +204,12 @@ for name, cap in caps.items():
                    for item in definitions["bindings"])
     assert f"`{name} / {name}.dlq`" in nfr
 
-# 4. Validate SQL parity against SPEC-02 (32 tables, 1 view, 97 indexes, parameterized roles)
+# 4. Validate SQL parity against SPEC-02 (32 tables, 1 view, 97 indexes) and separate parameterized grants
 spec = Path("docs/specs/02-data-model-and-lifecycles.md").read_text(encoding="utf-8")
 sql = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("db/migrations").glob("*.up.sql")))
+grants_sql = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("db/grants").glob("*.sql")))
+assert not re.search(r"^\\(if|else|endif|set)\b", sql, flags=re.M), "db/migrations/*.up.sql must contain pure PostgreSQL SQL (no psql directives)"
+assert ':"edge_ro_role"' not in sql and ':"app_role"' not in sql, "db/migrations/*.up.sql must not contain psql variable interpolation"
 sections = re.split(r"^#### `(\w+)`$", spec, flags=re.M)
 spec_tables = dict(zip(sections[1::2], sections[2::2]))
 spec_tables.pop("v_edge_short_links")
@@ -229,10 +232,10 @@ assert set(indexes) == spec_indexes
 
 views = re.findall(r"^CREATE VIEW public\.(\w+).*?\nSELECT (.*?)\nFROM", sql, flags=re.M | re.S)
 assert views == [("v_edge_short_links", "short_code, destination_url, utm_params, opaque_click_token, expires_at")]
-assert 'GRANT SELECT ON public.v_edge_short_links TO :"edge_ro_role";' in sql
-assert 'REVOKE UPDATE, DELETE, TRUNCATE ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger FROM :"app_role";' in sql
+assert 'GRANT SELECT ON public.v_edge_short_links TO :"edge_ro_role";' in grants_sql
+assert 'REVOKE UPDATE, DELETE, TRUNCATE ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger FROM :"app_role";' in grants_sql
 for legacy_role in ("smshub_crm", "smshub_ocr", "smshub_edge_owner", "smshub_edge_ro;", "smshub_otp"):
-    assert legacy_role not in sql, f"Legacy Docker-only role reference found in migration: {legacy_role}"
+    assert legacy_role not in sql and legacy_role not in grants_sql, f"Legacy Docker-only role reference found: {legacy_role}"
 
 seed_sql = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("db/seeds").glob("*.sql")))
 assert 'GRANT EXECUTE ON FUNCTION public.ocr_lookup_dictionaries(jsonb) TO :"app_role";' in seed_sql
@@ -243,6 +246,7 @@ assert set(re.findall(r"CREATE TABLE (\w+) \([^;]*?PARTITION BY RANGE", sql, fla
 assert sql.count(" PARTITION OF message_outbox FOR VALUES IN ") == 6
 for item in ("pgcrypto", "pg_trgm", "btree_gin", "btree_gist"):
     assert f"'{item}'" in sql or f"CREATE EXTENSION IF NOT EXISTS {item};" in sql
+    assert f"'{item}'" in grants_sql
 assert "ensure_monthly_partitions(months_ahead integer DEFAULT 3)" in sql
 assert "pg_advisory_xact_lock" in sql
 assert "'COMPLETED', 'CANCELLED', 'FAILED'" in sql
