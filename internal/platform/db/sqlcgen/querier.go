@@ -11,12 +11,42 @@ import (
 type Querier interface {
 	// Database connectivity health check query.
 	CheckDatabaseHealth(ctx context.Context) (int32, error)
+	// Organizational OTP gateway, client app, template, dispatch, and billing queries.
+	// Plaintext OTP codes and rendered OTP bodies are NEVER persisted (SPEC-04C, BR-OTP-010).
+	CreateOTPClientApp(ctx context.Context, arg CreateOTPClientAppParams) (CreateOTPClientAppRow, error)
+	CreateOTPTemplate(ctx context.Context, arg CreateOTPTemplateParams) (OtpTemplate, error)
+	GetActiveOTPTemplateByKeyAndProvider(ctx context.Context, arg GetActiveOTPTemplateByKeyAndProviderParams) (OtpTemplate, error)
+	GetAdminUserByID(ctx context.Context, adminUserID string) (AdminUser, error)
+	// Auth and append-only audit log queries matching SPEC-02 and SPEC-04C.
+	GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (AdminUser, error)
 	// Edge DMZ short-link resolution query.
 	// Reads STRICTLY from public.v_edge_short_links via smshub_*_edge_ro (zero PII).
 	GetEdgeShortLinkByCode(ctx context.Context, shortCode string) (VEdgeShortLink, error)
+	GetEffectiveProviderTariff(ctx context.Context, arg GetEffectiveProviderTariffParams) (ProviderTariff, error)
+	GetOTPClientAppByAPIKeyHash(ctx context.Context, arg GetOTPClientAppByAPIKeyHashParams) (GetOTPClientAppByAPIKeyHashRow, error)
+	GetOTPClientAppByID(ctx context.Context, clientAppID string) (GetOTPClientAppByIDRow, error)
+	GetOTPDispatchByIDAndApp(ctx context.Context, arg GetOTPDispatchByIDAndAppParams) (GetOTPDispatchByIDAndAppRow, error)
+	GetOTPDispatchKeyByIdempotency(ctx context.Context, arg GetOTPDispatchKeyByIdempotencyParams) (OtpDispatchKey, error)
+	// SMS provider, sender line, and effective-dated tariff queries.
+	GetSMSProviderByID(ctx context.Context, providerID string) (SmsProvider, error)
+	GetSenderLineByID(ctx context.Context, lineID string) (SmsSenderLine, error)
+	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) (InsertAuditLogRow, error)
+	InsertOTPDispatch(ctx context.Context, arg InsertOTPDispatchParams) (InsertOTPDispatchRow, error)
+	InsertOTPDispatchKey(ctx context.Context, arg InsertOTPDispatchKeyParams) (InsertOTPDispatchKeyRow, error)
+	InsertOTPDispatchOutbox(ctx context.Context, arg InsertOTPDispatchOutboxParams) (InsertOTPDispatchOutboxRow, error)
+	InsertSMSCostLedgerEstimate(ctx context.Context, arg InsertSMSCostLedgerEstimateParams) (InsertSMSCostLedgerEstimateRow, error)
+	InsertSMSDispatchAttempt(ctx context.Context, arg InsertSMSDispatchAttemptParams) (InsertSMSDispatchAttemptRow, error)
 	ListActiveIranCitiesByProvince(ctx context.Context, provinceID int16) ([]IranCity, error)
 	// Reference Iranian geo lookup queries.
 	ListActiveIranProvinces(ctx context.Context) ([]IranProvince, error)
+	ListActiveSMSProvidersByLineType(ctx context.Context, accountLineType SmsLineType) ([]SmsProvider, error)
+	ListActiveSenderLinesByProvider(ctx context.Context, providerID string) ([]SmsSenderLine, error)
+	ListOTPClientApps(ctx context.Context, arg ListOTPClientAppsParams) ([]ListOTPClientAppsRow, error)
+	ListOTPTemplates(ctx context.Context, limitCount int32) ([]OtpTemplate, error)
+	UpdateOTPClientAppWithETag(ctx context.Context, arg UpdateOTPClientAppWithETagParams) (UpdateOTPClientAppWithETagRow, error)
+	UpdateOTPDispatchOutcome(ctx context.Context, arg UpdateOTPDispatchOutcomeParams) (UpdateOTPDispatchOutcomeRow, error)
+	UpdateProviderWalletBalance(ctx context.Context, arg UpdateProviderWalletBalanceParams) (UpdateProviderWalletBalanceRow, error)
+	UpdateSMSDispatchAttemptOutcome(ctx context.Context, arg UpdateSMSDispatchAttemptOutcomeParams) (UpdateSMSDispatchAttemptOutcomeRow, error)
 }
 
 var _ Querier = (*Queries)(nil)
