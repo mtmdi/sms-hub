@@ -1,0 +1,16 @@
+[
+  {"id": "PHN-01", "input": "+989123456789", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-02", "input": "09123456789", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-03", "input": "00989123456789", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-04", "input": "989123456789", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-05", "input": "9,120,001,234", "expected": "+989120001234", "error": ""},
+  {"id": "PHN-06", "input": "۰۹۱۲-۳۴۵.۶۷۸۹", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-07", "input": "٠٩١٢٣٤٥٦٧٨٩", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-08", "input": "\ufeff\u200f(0912) 345\u200c6789\u200e", "expected": "+989123456789", "error": ""},
+  {"id": "PHN-09", "input": "۹,۱۲۰,۰۰۱,۲۳۴", "expected": "+989120001234", "error": ""},
+  {"id": "PHN-10", "input": "02188776655", "expected": "", "error": "landline"},
+  {"id": "PHN-11", "input": "90,000,006", "expected": "", "error": "length"},
+  {"id": "PHN-12", "input": "+14155551234", "expected": "", "error": "prefix"},
+  {"id": "PHN-13", "input": "+09123456789", "expected": "", "error": "format"},
+  {"id": "PHN-14", "input": "۹٬۱۲۰٬۰۰۱٬۲۳۴", "expected": "", "error": "format"}
+]

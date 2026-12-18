@@ -1,0 +1,14 @@
+[
+  {"id": "NC-01", "input": "1234567891", "expected": "1234567891", "error": ""},
+  {"id": "NC-02", "input": "۰۴۹۹۳۷۰۸۹۹", "expected": "0499370899", "error": ""},
+  {"id": "NC-03", "input": "10,000,003", "expected": "0010000003", "error": ""},
+  {"id": "NC-04", "input": "499370899", "expected": "0499370899", "error": ""},
+  {"id": "NC-05", "input": "008-457594-8", "expected": "0084575948", "error": ""},
+  {"id": "NC-06", "input": "10,000,004", "expected": "", "error": "checksum"},
+  {"id": "NC-07", "input": "1111111111", "expected": "", "error": "repeated"},
+  {"id": "NC-08", "input": "0000000000", "expected": "", "error": "repeated"},
+  {"id": "NC-09", "input": "1234567", "expected": "", "error": "length"},
+  {"id": "NC-10", "input": "12345678901", "expected": "", "error": "length"},
+  {"id": "NC-11", "input": "abc1234567", "expected": "", "error": "format"},
+  {"id": "NC-12", "input": "10٬000٬003", "expected": "", "error": "format"}
+]
