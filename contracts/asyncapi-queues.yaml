@@ -1,0 +1,539 @@
+asyncapi: "2.6.0"
+info:
+  title: SMS-hub AsyncAPI Queue Contracts
+  version: "1.0.0"
+  description: >
+    Machine-readable RabbitMQ queue, DLX/DLQ, and payload contracts for the
+    Iranian SMS Marketing Platform and Organizational OTP Gateway (SPEC-05, ADR-001, ADR-007).
+    Matches infra/rabbitmq/definitions.json verbatim across both RabbitMQ brokers:
+    rabbitmq-otp (otp.dispatch, otp.dlr.reconcile) and rabbitmq (campaign.bulk,
+    dlr.reconcile, analytics.click, ocr.extract).
+
+servers:
+  rabbitmq-otp:
+    url: amqp://rabbitmq-otp:5672/{vhost}
+    protocol: amqp
+    description: Isolated OTP RabbitMQ broker on core_internal (SMS-hub 192.168.1.28)
+    variables:
+      vhost:
+        default: otp.dispatch
+        enum:
+          - otp.dispatch
+          - otp.dlr.reconcile
+  rabbitmq-core:
+    url: amqp://rabbitmq:5672/{vhost}
+    protocol: amqp
+    description: Core Bulk/Analytics/OCR RabbitMQ broker on core_internal and ocr_isolated (SMS-hub 192.168.1.28)
+    variables:
+      vhost:
+        default: campaign.bulk
+        enum:
+          - campaign.bulk
+          - dlr.reconcile
+          - analytics.click
+          - ocr.extract
+
+defaultContentType: application/json
+
+channels:
+  otp.dispatch:
+    description: High-priority OTP dispatch queue on rabbitmq-otp broker (vhost otp.dispatch)
+    servers:
+      - rabbitmq-otp
+    x-broker: otp
+    x-vhost: otp.dispatch
+    x-dlx: otp.dispatch.dlx
+    x-dlq: otp.dispatch.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: otp.dispatch
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: otp.dispatch
+        x-arguments:
+          x-dead-letter-exchange: otp.dispatch.dlx
+          x-dead-letter-routing-key: otp.dispatch.dlq
+          x-overflow: reject-publish
+          x-max-length: 1200
+          x-max-length-bytes: 4915200
+    publish:
+      operationId: publishOtpDispatch
+      summary: Enqueue accepted OTP request for provider pattern dispatch
+      message:
+        $ref: "#/components/messages/OtpDispatchMessage"
+    subscribe:
+      operationId: consumeOtpDispatch
+      summary: Worker-OTP consumes and dispatches OTP pattern SMS
+      message:
+        $ref: "#/components/messages/OtpDispatchMessage"
+
+  otp.dispatch.dlq:
+    description: Dead-letter queue for otp.dispatch (bound to otp.dispatch.dlx)
+    servers:
+      - rabbitmq-otp
+    x-broker: otp
+    x-vhost: otp.dispatch
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: otp.dispatch.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: otp.dispatch
+    subscribe:
+      operationId: inspectOtpDispatchDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+  otp.dlr.reconcile:
+    description: OTP delivery-report reconciliation queue on rabbitmq-otp broker (vhost otp.dlr.reconcile)
+    servers:
+      - rabbitmq-otp
+    x-broker: otp
+    x-vhost: otp.dlr.reconcile
+    x-dlx: otp.dlr.reconcile.dlx
+    x-dlq: otp.dlr.reconcile.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: otp.dlr.reconcile
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: otp.dlr.reconcile
+        x-arguments:
+          x-dead-letter-exchange: otp.dlr.reconcile.dlx
+          x-dead-letter-routing-key: otp.dlr.reconcile.dlq
+          x-overflow: reject-publish
+          x-max-length: 5000
+          x-max-length-bytes: 20480000
+    publish:
+      operationId: publishOtpDlrReconcile
+      message:
+        $ref: "#/components/messages/DlrReconcileMessage"
+    subscribe:
+      operationId: consumeOtpDlrReconcile
+      message:
+        $ref: "#/components/messages/DlrReconcileMessage"
+
+  otp.dlr.reconcile.dlq:
+    description: Dead-letter queue for otp.dlr.reconcile (bound to otp.dlr.reconcile.dlx)
+    servers:
+      - rabbitmq-otp
+    x-broker: otp
+    x-vhost: otp.dlr.reconcile
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: otp.dlr.reconcile.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: otp.dlr.reconcile
+    subscribe:
+      operationId: inspectOtpDlrReconcileDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+  campaign.bulk:
+    description: Bulk campaign batch dispatch queue on core rabbitmq broker (vhost campaign.bulk)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: campaign.bulk
+    x-dlx: campaign.bulk.dlx
+    x-dlq: campaign.bulk.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: campaign.bulk
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: campaign.bulk
+        x-arguments:
+          x-dead-letter-exchange: campaign.bulk.dlx
+          x-dead-letter-routing-key: campaign.bulk.dlq
+          x-overflow: reject-publish
+          x-max-length: 25000
+          x-max-length-bytes: 102400000
+    publish:
+      operationId: publishCampaignBulk
+      message:
+        $ref: "#/components/messages/CampaignBulkMessage"
+    subscribe:
+      operationId: consumeCampaignBulk
+      message:
+        $ref: "#/components/messages/CampaignBulkMessage"
+
+  campaign.bulk.dlq:
+    description: Dead-letter queue for campaign.bulk (bound to campaign.bulk.dlx)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: campaign.bulk
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: campaign.bulk.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: campaign.bulk
+    subscribe:
+      operationId: inspectCampaignBulkDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+  dlr.reconcile:
+    description: Bulk campaign delivery-report reconciliation queue on core rabbitmq broker (vhost dlr.reconcile)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: dlr.reconcile
+    x-dlx: dlr.reconcile.dlx
+    x-dlq: dlr.reconcile.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: dlr.reconcile
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: dlr.reconcile
+        x-arguments:
+          x-dead-letter-exchange: dlr.reconcile.dlx
+          x-dead-letter-routing-key: dlr.reconcile.dlq
+          x-overflow: reject-publish
+          x-max-length: 25000
+          x-max-length-bytes: 102400000
+    publish:
+      operationId: publishDlrReconcile
+      message:
+        $ref: "#/components/messages/DlrReconcileMessage"
+    subscribe:
+      operationId: consumeDlrReconcile
+      message:
+        $ref: "#/components/messages/DlrReconcileMessage"
+
+  dlr.reconcile.dlq:
+    description: Dead-letter queue for dlr.reconcile (bound to dlr.reconcile.dlx)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: dlr.reconcile
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: dlr.reconcile.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: dlr.reconcile
+    subscribe:
+      operationId: inspectDlrReconcileDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+  analytics.click:
+    description: Short-link click ingestion and Matomo attribution queue on core rabbitmq broker (vhost analytics.click)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: analytics.click
+    x-dlx: analytics.click.dlx
+    x-dlq: analytics.click.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: analytics.click
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: analytics.click
+        x-arguments:
+          x-dead-letter-exchange: analytics.click.dlx
+          x-dead-letter-routing-key: analytics.click.dlq
+          x-overflow: reject-publish
+          x-max-length: 15000
+          x-max-length-bytes: 61440000
+    publish:
+      operationId: publishAnalyticsClick
+      message:
+        $ref: "#/components/messages/AnalyticsClickMessage"
+    subscribe:
+      operationId: consumeAnalyticsClick
+      message:
+        $ref: "#/components/messages/AnalyticsClickMessage"
+
+  analytics.click.dlq:
+    description: Dead-letter queue for analytics.click (bound to analytics.click.dlx)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: analytics.click
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: analytics.click.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: analytics.click
+    subscribe:
+      operationId: inspectAnalyticsClickDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+  ocr.extract:
+    description: Isolated image-to-contact OCR extraction queue on core rabbitmq broker (vhost ocr.extract, accessible from ocr_isolated)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: ocr.extract
+    x-dlx: ocr.extract.dlx
+    x-dlq: ocr.extract.dlq
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: ocr.extract
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: ocr.extract
+        x-arguments:
+          x-dead-letter-exchange: ocr.extract.dlx
+          x-dead-letter-routing-key: ocr.extract.dlq
+          x-overflow: reject-publish
+          x-max-length: 300
+          x-max-length-bytes: 1228800
+    publish:
+      operationId: publishOcrExtract
+      message:
+        $ref: "#/components/messages/OcrExtractMessage"
+    subscribe:
+      operationId: consumeOcrExtract
+      message:
+        $ref: "#/components/messages/OcrExtractMessage"
+
+  ocr.extract.dlq:
+    description: Dead-letter queue for ocr.extract (bound to ocr.extract.dlx)
+    servers:
+      - rabbitmq-core
+    x-broker: core
+    x-vhost: ocr.extract
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: ocr.extract.dlq
+          durable: true
+          autoDelete: false
+          exclusive: false
+          vhost: ocr.extract
+    subscribe:
+      operationId: inspectOcrExtractDlq
+      message:
+        $ref: "#/components/messages/DeadLetterEnvelope"
+
+components:
+  messages:
+    OtpDispatchMessage:
+      name: OtpDispatchMessage
+      title: OTP Pattern Dispatch Job
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - otp_message_id
+          - app_id
+          - correlation_id
+          - enqueued_at
+        properties:
+          otp_message_id:
+            type: string
+            format: uuid
+          app_id:
+            type: string
+            format: uuid
+          correlation_id:
+            type: string
+          attempt:
+            type: integer
+            minimum: 1
+          enqueued_at:
+            type: string
+            format: date-time
+
+    CampaignBulkMessage:
+      name: CampaignBulkMessage
+      title: Bulk Campaign Chunk Dispatch Job
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - campaign_id
+          - batch_id
+          - recipient_chunk_start
+          - recipient_chunk_end
+          - trace_id
+        properties:
+          campaign_id:
+            type: string
+            format: uuid
+          batch_id:
+            type: string
+            format: uuid
+          recipient_chunk_start:
+            type: integer
+            minimum: 0
+          recipient_chunk_end:
+            type: integer
+            minimum: 0
+          trace_id:
+            type: string
+
+    DlrReconcileMessage:
+      name: DlrReconcileMessage
+      title: Delivery Report Reconciliation Event
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - plane
+          - message_id
+          - provider_code
+          - provider_message_id
+          - normalized_status
+          - observed_at
+        properties:
+          plane:
+            type: string
+            enum:
+              - otp
+              - bulk
+          message_id:
+            type: string
+            format: uuid
+          provider_code:
+            type: string
+          provider_message_id:
+            type: string
+          normalized_status:
+            type: string
+            enum:
+              - QUEUED_AT_PROVIDER
+              - SENT_TO_OPERATOR
+              - DELIVERED
+              - UNDELIVERED
+              - BLACKLISTED
+              - EXPIRED
+              - REJECTED
+              - FAILED_FINAL
+          observed_at:
+            type: string
+            format: date-time
+
+    AnalyticsClickMessage:
+      name: AnalyticsClickMessage
+      title: Edge Redirector Click Attribution Event (Zero PII)
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - event_id
+          - short_code
+          - opaque_click_token
+          - clicked_at
+          - classification
+        properties:
+          event_id:
+            type: string
+            format: uuid
+          short_code:
+            type: string
+            minLength: 6
+            maxLength: 8
+          opaque_click_token:
+            type: string
+            minLength: 16
+            maxLength: 32
+          clicked_at:
+            type: string
+            format: date-time
+          classification:
+            type: string
+            enum:
+              - HUMAN_CANDIDATE
+              - BOT_FILTERED
+          user_agent:
+            type: string
+          referer:
+            type: string
+          ip_hash:
+            type: string
+
+    OcrExtractMessage:
+      name: OcrExtractMessage
+      title: Zero-Egress OCR Batch Extraction Job
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - batch_id
+          - image_id
+          - object_key
+          - extractor_profile
+          - submitted_at
+        properties:
+          batch_id:
+            type: string
+            format: uuid
+          image_id:
+            type: string
+            format: uuid
+          object_key:
+            type: string
+          extractor_profile:
+            type: string
+            enum:
+              - DBEAVER_GRID_12COL
+          submitted_at:
+            type: string
+            format: date-time
+
+    DeadLetterEnvelope:
+      name: DeadLetterEnvelope
+      title: Dead-Letter Queue Envelope
+      contentType: application/json
+      payload:
+        type: object
+        required:
+          - original_queue
+          - failed_at
+          - payload
+        properties:
+          original_queue:
+            type: string
+          failed_at:
+            type: string
+            format: date-time
+          reason:
+            type: string
+          payload:
+            type: object
+            additionalProperties: true
