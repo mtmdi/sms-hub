@@ -1803,7 +1803,7 @@ snapshot کیف پول، زمان مشاهده و وضعیت نسبت به آس�
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `provider_slug` | string | Y | kavenegar، melipayamak، farazsms-ippanel، sms-ir، ghasedak، نگاشت به provider_code مصوب |
+| `provider_slug` | string | Y | kavenegar، melipayamak، farazsms-ippanel، sms-ir، ghasedak، asanak، نگاشت به provider_code مصوب |
 | `X-DLR-Account` | header | Y | account_key ثبت‌شده تا ۶۴ نویسه |
 | `X-DLR-Timestamp` | header | Y | epoch seconds، تلورانس ±300 s پیشنهادی |
 | `X-DLR-Signature` | header | Y | v1= با ۶۴ رقم hex کوچک HMAC-SHA-256 |
@@ -3242,7 +3242,7 @@ URI نوع خطا URN ثابت است. برای روش نامجاز روی مس�
     "dispatch_id": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
     "status": {"type": "string", "enum": ["QUEUED", "DISPATCHING", "FAILOVER_ATTEMPTING", "AMBIGUOUS_PENDING_DLR", "ACCEPTED_BY_PROVIDER", "FAILED", "EXPIRED"]},
     "masked_phone": {"type": "string", "pattern": "^\\+989\\*{6}[0-9]{2}$"},
-    "provider_used": {"type": ["string", "null"], "enum": ["KAVENEGAR", "MELIPAYAMAK", "FARAZSMS_IPPANEL", "SMS_IR", "GHASEDAK", null]},
+    "provider_used": {"type": ["string", "null"], "enum": ["KAVENEGAR", "MELIPAYAMAK", "FARAZSMS_IPPANEL", "SMS_IR", "GHASEDAK", "ASANAK", null]},
     "failover_triggered": {"type": "boolean"},
     "ambiguous_duplicate_risk": {"type": "boolean"}
   }
