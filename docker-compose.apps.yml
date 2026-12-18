@@ -1,0 +1,149 @@
+# Application runtime stack overlay for SSH host SMS-hub (192.168.1.28).
+# Runs alongside docker-compose.yml. PostgreSQL 16 (smshub_dev / smshub_prod) lives
+# externally on the shared single-instance SSH host postgress (192.168.1.27) —
+# ZERO local postgres container or volume is defined here.
+
+services:
+  api:
+    image: smshub/api:phase1b
+    container_name: smshub-api
+    restart: unless-stopped
+    environment:
+      SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      TZ: ${TZ:-Asia/Tehran}
+      HTTP_ADDR: ":8080"
+      SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
+      REDIS_OTP_URL: redis://redis-otp:6379/0
+      RABBITMQ_OTP_URL: amqp://guest:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
+      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
+      MINIO_ENDPOINT: minio:9000
+      MINIO_BUCKET: ocr-transient
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      rabbitmq-otp:
+        condition: service_healthy
+      redis-otp:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - core_internal
+      - egress_sms_net
+
+  worker-otp:
+    image: smshub/worker-otp:phase1b
+    container_name: smshub-worker-otp
+    restart: unless-stopped
+    environment:
+      SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      TZ: ${TZ:-Asia/Tehran}
+      SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
+      REDIS_OTP_URL: redis://redis-otp:6379/0
+      RABBITMQ_OTP_URL: amqp://guest:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
+    depends_on:
+      rabbitmq-otp:
+        condition: service_healthy
+      redis-otp:
+        condition: service_healthy
+    networks:
+      - core_internal
+      - egress_sms_net
+
+  worker-bulk:
+    image: smshub/worker-bulk:phase1b
+    container_name: smshub-worker-bulk
+    restart: unless-stopped
+    environment:
+      SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      TZ: ${TZ:-Asia/Tehran}
+      SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
+      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - core_internal
+      - egress_sms_net
+
+  worker-analytics:
+    image: smshub/worker-analytics:phase1b
+    container_name: smshub-worker-analytics
+    restart: unless-stopped
+    environment:
+      SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      TZ: ${TZ:-Asia/Tehran}
+      SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
+      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
+      MATOMO_URL: http://matomo:80/matomo.php
+      MATOMO_SITE_ID: ${MATOMO_SITE_ID:-1}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      matomo:
+        condition: service_started
+    networks:
+      - core_internal
+
+  redirector:
+    image: smshub/redirector:phase1b
+    container_name: smshub-redirector
+    restart: unless-stopped
+    environment:
+      SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      TZ: ${TZ:-Asia/Tehran}
+      HTTP_ADDR: ":8081"
+      SMSHUB_DB_EDGE_RO_URL: ${SMSHUB_DB_EDGE_RO_URL}
+      REDIS_EDGE_URL: redis://redis-edge:6379/0
+      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
+    ports:
+      - "8081:8081"
+    depends_on:
+      redis-edge:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - dmz_net
+      - core_internal
+
+  ocr-worker:
+    build:
+      context: ./services/ocr-worker
+      dockerfile: Dockerfile
+    image: smshub/ocr-worker:phase1b
+    container_name: smshub-ocr-worker
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Tehran}
+      OCR_EXTRACTOR_PROFILE: DBEAVER_GRID_12COL
+      OCR_QUEUE_NAME: ocr.extract
+      RABBITMQ_OCR_URL: amqp://ocr_worker:${RABBITMQ_OCR_PASSWORD}@rabbitmq:5672/ocr.extract
+      MINIO_ENDPOINT: minio:9000
+      MINIO_BUCKET: ocr-transient
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - ocr_isolated
+
+  web:
+    image: smshub/web:phase1b
+    container_name: smshub-web
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Tehran}
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - api
+    networks:
+      - core_internal
