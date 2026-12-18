@@ -37,4 +37,24 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Pool.OTPMaxConns != 24 || cfg.Pool.EdgeMaxConns != 16 {
 		t.Fatalf("unexpected pool budgets: %+v", cfg.Pool)
 	}
+	if cfg.OTPLookupCapMs != 250 {
+		t.Fatalf("expected default OTPLookupCapMs=250, got %d", cfg.OTPLookupCapMs)
+	}
+}
+
+func TestBoundedOTPLookupCap(t *testing.T) {
+	t.Setenv("OTP_LOCAL_ID_LOOKUP_CAP_MS", "999")
+	cfg, err := Load(ServiceWorkerOTP)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.OTPLookupCapMs != 500 {
+		t.Fatalf("expected upper bound 500, got %d", cfg.OTPLookupCapMs)
+	}
+
+	t.Setenv("OTP_LOCAL_ID_LOOKUP_CAP_MS", "100")
+	cfg2, _ := Load(ServiceWorkerOTP)
+	if cfg2.OTPLookupCapMs != 250 {
+		t.Fatalf("expected lower bound 250, got %d", cfg2.OTPLookupCapMs)
+	}
 }

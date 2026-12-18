@@ -52,7 +52,13 @@ type Config struct {
 	MatomoURL        string
 	MatomoSiteID     string
 	MatomoTokenAuth  string
-	Pool             PoolBudgets
+	OTPAuthPepper      string
+	OTPAuthPepperKeyID string
+	OTPAEADKeyHex      string
+	OTPAEADKeyID       string
+	AdminJWTSecret     string
+	OTPLookupCapMs     int
+	Pool               PoolBudgets
 }
 
 // Load reads environment variables for the given service and validates dev safety guards.
@@ -74,9 +80,15 @@ func Load(service ServiceName) (Config, error) {
 		MinIOBucket:     envOrDefault("MINIO_BUCKET", "ocr-transient"),
 		MinIOAccessKey:  strings.TrimSpace(os.Getenv("MINIO_ROOT_USER")),
 		MinIOSecretKey:  strings.TrimSpace(os.Getenv("MINIO_ROOT_PASSWORD")),
-		MatomoURL:       strings.TrimSpace(os.Getenv("MATOMO_URL")),
-		MatomoSiteID:    envOrDefault("MATOMO_SITE_ID", "1"),
-		MatomoTokenAuth: strings.TrimSpace(os.Getenv("MATOMO_TOKEN_AUTH")),
+		MatomoURL:          strings.TrimSpace(os.Getenv("MATOMO_URL")),
+		MatomoSiteID:       envOrDefault("MATOMO_SITE_ID", "1"),
+		MatomoTokenAuth:    strings.TrimSpace(os.Getenv("MATOMO_TOKEN_AUTH")),
+		OTPAuthPepper:      envOrDefault("OTP_AUTH_PEPPER", "dev-only-pepper-change-me"),
+		OTPAuthPepperKeyID: envOrDefault("OTP_AUTH_PEPPER_KEY_ID", "pepper-v1"),
+		OTPAEADKeyHex:      strings.TrimSpace(os.Getenv("OTP_AEAD_KEY_HEX")),
+		OTPAEADKeyID:       envOrDefault("OTP_AEAD_KEY_ID", "aead-v1"),
+		AdminJWTSecret:     strings.TrimSpace(os.Getenv("ADMIN_JWT_SECRET")),
+		OTPLookupCapMs:     boundedIntOrDefault("OTP_LOCAL_ID_LOOKUP_CAP_MS", 250, 250, 500),
 		Pool: PoolBudgets{
 			AppMaxConns:       int32OrDefault("DB_POOL_APP_MAX_CONNS", 24),
 			OTPMaxConns:       int32OrDefault("DB_POOL_OTP_MAX_CONNS", 24),
@@ -165,6 +177,24 @@ func int32OrDefault(key string, fallback int32) int32 {
 		return fallback
 	}
 	return int32(n)
+}
+
+func boundedIntOrDefault(key string, fallback, minVal, maxVal int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	if n < minVal {
+		return minVal
+	}
+	if n > maxVal {
+		return maxVal
+	}
+	return n
 }
 
 func durationOrDefault(key string, fallback time.Duration) time.Duration {

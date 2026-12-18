@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -100,6 +100,11 @@ test-domain:
 		printf 'FAIL: domain coverage %s%% is below 95.0%%\n' "$$total" >&2; exit 1; }; \
 	"$(GO)" test -run='^$$' -fuzz=FuzzNormalizePhone -fuzztime=3s ./internal/domain/phone; \
 	"$(GO)" test -run='^$$' -fuzz=FuzzCompileFilterAST -fuzztime=3s ./internal/domain/filterast
+
+test-otp:
+	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
+	command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }; \
+	"$(GO)" test -race -v ./internal/adapters/sms/... ./internal/modules/auth/... ./internal/modules/otp/... ./internal/platform/...
 
 test-ocr:
 	"$(PYTHON)" -m unittest discover -s services/ocr-worker/tests -p "test_*.py" -v

@@ -81,6 +81,9 @@ jobs:
       - name: Enforce Phase 2 domain coverage (>=95%) and fuzz checks
         run: make test-domain
 
+      - name: Enforce Phase 3 OTP gateway, auth, and Asanak adapter race tests
+        run: make test-otp
+
       - name: Install web dependencies
         run: npm --prefix web ci
 
