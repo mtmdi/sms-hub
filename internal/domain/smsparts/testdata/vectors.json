@@ -1,0 +1,17 @@
+[
+  {"id": "SMS-01", "text": "", "encoding": "GSM7", "char_count": 0, "rendered_length": 0, "part_count": 0, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-02", "kind": "repeat", "unit": "A", "count": 160, "encoding": "GSM7", "char_count": 160, "rendered_length": 160, "part_count": 1, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-03", "kind": "repeat", "unit": "A", "count": 161, "encoding": "GSM7", "char_count": 161, "rendered_length": 161, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-04", "kind": "repeat", "unit": "A", "count": 306, "encoding": "GSM7", "char_count": 306, "rendered_length": 306, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-05", "kind": "repeat", "unit": "A", "count": 307, "encoding": "GSM7", "char_count": 307, "rendered_length": 307, "part_count": 3, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-06", "kind": "repeat_plus", "unit": "A", "count": 159, "suffix": "€", "encoding": "GSM7", "char_count": 160, "rendered_length": 161, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-07", "kind": "repeat_plus", "unit": "A", "count": 152, "suffix": "€A", "encoding": "GSM7", "char_count": 154, "rendered_length": 155, "part_count": 1, "silent_ucs2_trigger": false, "trigger_reason": ""},
+  {"id": "SMS-08", "kind": "repeat_plus", "unit": "A", "count": 70, "suffix": "\u200c", "encoding": "UCS2", "char_count": 71, "rendered_length": 71, "part_count": 2, "silent_ucs2_trigger": true, "trigger_reason": "ZWNJ"},
+  {"id": "SMS-09", "text": "Hello “world”", "encoding": "UCS2", "char_count": 13, "rendered_length": 13, "part_count": 1, "silent_ucs2_trigger": true, "trigger_reason": "CURLY_QUOTE"},
+  {"id": "SMS-10", "kind": "repeat", "unit": "س", "count": 70, "encoding": "UCS2", "char_count": 70, "rendered_length": 70, "part_count": 1, "silent_ucs2_trigger": false, "trigger_reason": "PERSIAN_ARABIC"},
+  {"id": "SMS-11", "kind": "repeat", "unit": "س", "count": 71, "encoding": "UCS2", "char_count": 71, "rendered_length": 71, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": "PERSIAN_ARABIC"},
+  {"id": "SMS-12", "kind": "repeat", "unit": "س", "count": 134, "encoding": "UCS2", "char_count": 134, "rendered_length": 134, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": "PERSIAN_ARABIC"},
+  {"id": "SMS-13", "kind": "repeat", "unit": "س", "count": 135, "encoding": "UCS2", "char_count": 135, "rendered_length": 135, "part_count": 3, "silent_ucs2_trigger": false, "trigger_reason": "PERSIAN_ARABIC"},
+  {"id": "SMS-14", "kind": "repeat_plus", "unit": "س", "count": 69, "suffix": "🎉", "encoding": "UCS2", "char_count": 70, "rendered_length": 71, "part_count": 2, "silent_ucs2_trigger": false, "trigger_reason": "PERSIAN_ARABIC"},
+  {"id": "SMS-15", "kind": "repeat_plus", "unit": "A", "count": 152, "suffix": "€", "tail_unit": "B", "tail_count": 152, "encoding": "GSM7", "char_count": 305, "rendered_length": 306, "part_count": 3, "silent_ucs2_trigger": false, "trigger_reason": ""}
+]

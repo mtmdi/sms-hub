@@ -1,0 +1,93 @@
+[
+  {
+    "id": "AST-01",
+    "ast": {"field": "gender", "operator": "EQ", "value": "FEMALE"},
+    "must_contain_sql": ["c.gender = $1::contact_gender"],
+    "expected_arg_count": 1
+  },
+  {
+    "id": "AST-02",
+    "ast": {
+      "op": "AND",
+      "children": [
+        {"field": "province_id", "operator": "IN", "value": [8, 9]},
+        {"field": "city_id", "operator": "EQ", "value": 101}
+      ]
+    },
+    "must_contain_sql": ["c.province_id = ANY($1::integer[])", "c.city_id = $2::integer"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-03",
+    "ast": {"field": "computed_age", "operator": "BETWEEN", "value": [25, 40]},
+    "must_contain_sql": ["c.birth_date", "c.birth_year", "$1::date", "$2::int", "$3::int"],
+    "must_not_contain_sql": ["c.age "],
+    "expected_arg_count": 3
+  },
+  {
+    "id": "AST-04",
+    "ast": {
+      "op": "OR",
+      "children": [
+        {"field": "birth_date", "operator": "GT", "value": "1995-01-01"},
+        {"field": "birth_year", "operator": "GTE", "value": 1990}
+      ]
+    },
+    "must_contain_sql": ["c.birth_date > $1::date", "c.birth_year >= $2::smallint"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-05",
+    "ast": {"field": "custom.loyalty_tier", "operator": "EQ", "value": "GOLD"},
+    "must_contain_sql": ["c.custom_attributes @> $1::jsonb", "jsonb_typeof(c.custom_attributes -> $2::text) = 'string'"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-06",
+    "ast": {"field": "custom.loyalty_points", "operator": "GTE", "value": 500},
+    "must_contain_sql": ["jsonb_typeof(c.custom_attributes -> $1::text) = 'number'", "::numeric ELSE NULL END) >= $2::numeric"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-07",
+    "ast": {"field": "custom.signup_date", "operator": "BETWEEN", "value": ["2025-01-01", "2026-01-01"]},
+    "must_contain_sql": ["pg_input_is_valid", "$2::date", "$3::date"],
+    "expected_arg_count": 3
+  },
+  {
+    "id": "AST-08",
+    "ast": {"field": "custom.interests", "operator": "CONTAINS", "value": "vip"},
+    "must_contain_sql": ["c.custom_attributes @> $1::jsonb", "jsonb_typeof(c.custom_attributes -> $2::text) = 'array'"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-09",
+    "ast": {
+      "op": "AND",
+      "children": [
+        {"op": "NOT", "children": [{"field": "custom.loyalty_tier", "operator": "NE", "value": "SILVER"}]},
+        {"field": "custom.vip_optin", "operator": "EXISTS", "value": true}
+      ]
+    },
+    "must_contain_sql": ["NOT (COALESCE(", "jsonb_typeof(c.custom_attributes -> $3::text) = 'boolean'"],
+    "expected_arg_count": 3
+  },
+  {
+    "id": "AST-10",
+    "ast": {"predicate": "clicked_campaign", "campaign_id": "01941234-5678-7abc-8def-0123456789ab"},
+    "must_contain_sql": ["FROM click_events AS ce", "ce.is_suspected_bot = FALSE", "ce.clicked_at <= $2::timestamptz"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-11",
+    "ast": {"predicate": "not_sent_sms_in_last_days", "days": 7},
+    "must_contain_sql": ["NOT EXISTS", "FROM campaign_recipients AS cr", "JOIN sms_dispatch_attempts AS a", "a.outcome = 'ACCEPTED'"],
+    "expected_arg_count": 2
+  },
+  {
+    "id": "AST-12",
+    "ast": {"predicate": "has_tag", "slug": "vip-1405"},
+    "must_contain_sql": ["FROM contact_tags AS ct", "JOIN tags AS t", "t.deleted_at IS NULL"],
+    "expected_arg_count": 1
+  }
+]

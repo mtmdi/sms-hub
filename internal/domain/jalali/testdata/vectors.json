@@ -1,0 +1,16 @@
+[
+  {"id": "JAL-01", "input": "۱۳۷۰۰۵۲۱", "iso_date": "1991-08-12", "birth_year": 1991, "error": ""},
+  {"id": "JAL-02", "input": "13,600,101", "iso_date": "1981-03-21", "birth_year": 1981, "error": ""},
+  {"id": "JAL-03", "input": "1370/06/31", "iso_date": "1991-09-22", "birth_year": 1991, "error": ""},
+  {"id": "JAL-04", "input": "13701230", "iso_date": "1992-03-20", "birth_year": 1992, "error": ""},
+  {"id": "JAL-05", "input": "13991230", "iso_date": "2021-03-20", "birth_year": 2021, "error": ""},
+  {"id": "JAL-06", "input": "1403-12-30", "iso_date": "2025-03-20", "birth_year": 2025, "error": ""},
+  {"id": "JAL-07", "input": "14001230", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-08", "input": "14041230", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-09", "input": "13700731", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-10", "input": "13701301", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-11", "input": "13700010", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-12", "input": "0", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-13", "input": "99,999,999", "iso_date": "", "birth_year": 0, "error": "invalid"},
+  {"id": "JAL-14", "input": "14060101", "iso_date": "", "birth_year": 0, "error": "future"}
+]

@@ -78,6 +78,9 @@ jobs:
           go build ./...
           go test -race -v ./...
 
+      - name: Enforce Phase 2 domain coverage (>=95%) and fuzz checks
+        run: make test-domain
+
       - name: Install web dependencies
         run: npm --prefix web ci
 
