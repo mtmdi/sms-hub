@@ -1,0 +1,242 @@
+# Application execution stack for SSH host SMS-hub (192.168.1.28).
+# PostgreSQL 16 (smshub_dev / smshub_prod) is hosted externally on shared single-instance SSH host postgress (192.168.1.27).
+x-service-env: &service-env
+  TZ: Asia/Tehran
+
+x-rabbitmq: &rabbitmq
+  image: rabbitmq:3.13-management-alpine
+  restart: unless-stopped
+  environment: *service-env
+  depends_on:
+    rabbitmq-definitions:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+    interval: 10s
+    timeout: 8s
+    retries: 18
+
+services:
+  rabbitmq-definitions:
+    image: python:3.12-alpine
+    network_mode: none
+    environment:
+      <<: *service-env
+      RABBITMQ_OTP_PASSWORD: ${RABBITMQ_OTP_PASSWORD:?Configure RABBITMQ_OTP_PASSWORD in .env}
+      RABBITMQ_CORE_PASSWORD: ${RABBITMQ_CORE_PASSWORD:?Configure RABBITMQ_CORE_PASSWORD in .env}
+      RABBITMQ_OCR_PASSWORD: ${RABBITMQ_OCR_PASSWORD:?Configure RABBITMQ_OCR_PASSWORD in .env}
+    volumes:
+      - ./infra/rabbitmq/definitions.json:/input/definitions.json:ro
+      - rabbitmq_core_definitions:/output/core
+      - rabbitmq_otp_definitions:/output/otp
+    command:
+      - python
+      - -c
+      - |
+        import base64
+        import hashlib
+        import json
+        import os
+        from pathlib import Path
+
+        definitions = json.loads(Path("/input/definitions.json").read_text())
+        accounts = {
+            "otp": ("otp_runtime", "RABBITMQ_OTP_PASSWORD"),
+            "core": ("core_runtime", "RABBITMQ_CORE_PASSWORD"),
+            "ocr": ("ocr_runtime", "RABBITMQ_OCR_PASSWORD"),
+        }
+        os.umask(0o027)
+        for broker in ("otp", "core"):
+            output = {
+                key: [item for item in values if item["broker"] == broker]
+                for key, values in definitions.items()
+            }
+            lanes = {vhost["name"] for vhost in output["vhosts"]}
+            output["users"] = []
+            output["permissions"] = []
+            for lane in sorted(lanes):
+                scope = "ocr" if lane == "ocr.extract" else broker
+                user, variable = accounts[scope]
+                if not any(entry["name"] == user for entry in output["users"]):
+                    salt = os.urandom(4)
+                    secret = os.environ[variable].encode()
+                    password_hash = base64.b64encode(salt + hashlib.sha256(salt + secret).digest()).decode()
+                    output["users"].append({"name": user, "password_hash": password_hash,
+                                            "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []})
+                queue_pattern = "^" + lane.replace(".", r"\.") + "$$"
+                output["permissions"].append({"user": user, "vhost": lane, "configure": "^$$",
+                                               "write": queue_pattern, "read": queue_pattern})
+            for key in ("vhosts", "exchanges", "queues", "bindings"):
+                for item in output[key]:
+                    del item["broker"]
+            temporary = Path(f"/output/{broker}/definitions.tmp")
+            temporary.write_text(json.dumps(output))
+            temporary.chmod(0o644)
+            temporary.replace(f"/output/{broker}/definitions.json")
+
+  rabbitmq:
+    <<: *rabbitmq
+    hostname: rabbitmq
+    volumes:
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/40-smshub.conf:ro
+      - rabbitmq_core_definitions:/definitions:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [core_internal, ocr_isolated]
+    mem_limit: 768m
+
+  rabbitmq-otp:
+    <<: *rabbitmq
+    hostname: rabbitmq-otp
+    volumes:
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/40-smshub.conf:ro
+      - rabbitmq_otp_definitions:/definitions:ro
+      - rabbitmq_otp_data:/var/lib/rabbitmq
+    networks: [core_internal]
+    mem_limit: 384m
+
+  redis-otp:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    environment: *service-env
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--appendonly", "${REDIS_OTP_APPENDONLY:-yes}", "--save", ""]
+    tmpfs: [/data]
+    networks: [core_internal]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis-edge:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    environment: *service-env
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no", "--save", ""]
+    tmpfs: [/data]
+    networks: [core_internal]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  minio:
+    image: smshub/minio:RELEASE.2025-10-15T17-29-55Z
+    pull_policy: never
+    build:
+      context: ./infra/minio
+      dockerfile_inline: |
+        FROM golang:1.25.5-alpine AS build
+        RUN apk add --no-cache ca-certificates git
+        ENV CGO_ENABLED=0 GOBIN=/out GOTOOLCHAIN=local
+        RUN go install github.com/minio/minio@9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+        RUN go install github.com/minio/mc@7394ce0dd2a80935aded936b09fa12cbb3cb8096
+        FROM alpine:3.22
+        RUN apk add --no-cache ca-certificates curl && addgroup -S -g 10001 storage \
+            && adduser -S -D -u 10001 -G storage storage && mkdir /data && chown storage:storage /data
+        COPY --from=build /out/minio /out/mc /usr/local/bin/
+        USER storage
+        ENTRYPOINT ["minio"]
+    restart: unless-stopped
+    environment: &minio-env
+      <<: *service-env
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD in .env}
+    command: ["server", "/data", "--console-address", "127.0.0.1:9001"]
+    volumes:
+      - minio_data:/data
+    networks: [core_internal, ocr_isolated]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+
+  minio-init:
+    image: smshub/minio:RELEASE.2025-10-15T17-29-55Z
+    pull_policy: never
+    environment: *minio-env
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/init-bucket.sh"]
+    volumes:
+      - ./infra/minio/init-bucket.sh:/init-bucket.sh:ro
+    networks: [core_internal, ocr_isolated]
+
+  matomo-db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      MARIADB_DATABASE: matomo
+      MARIADB_USER: matomo
+      MARIADB_PASSWORD: ${MATOMO_DB_PASSWORD:?Configure MATOMO_DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${MATOMO_DB_ROOT_PASSWORD:?Configure MATOMO_DB_ROOT_PASSWORD in .env}
+    volumes:
+      - matomo_db_data:/var/lib/mysql
+    networks: [core_internal]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  matomo:
+    image: matomo:5-apache
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      MATOMO_DATABASE_HOST: matomo-db
+      MATOMO_DATABASE_ADAPTER: mysql
+      MATOMO_DATABASE_USERNAME: matomo
+      MATOMO_DATABASE_PASSWORD: ${MATOMO_DB_PASSWORD:?Configure MATOMO_DB_PASSWORD in .env}
+      MATOMO_DATABASE_DBNAME: matomo
+    depends_on:
+      matomo-db:
+        condition: service_healthy
+    volumes:
+      - matomo_data:/var/www/html
+    ports:
+      - "127.0.0.1:${MATOMO_PORT:-8080}:80"
+    networks: [core_internal]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fopen('http://127.0.0.1/', 'r') ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  dmz-network-init:
+    image: python:3.12-alpine
+    environment: *service-env
+    command: ["true"]
+    networks: [dmz_net]
+
+  sms-egress-network-init:
+    image: python:3.12-alpine
+    environment: *service-env
+    command: ["true"]
+    networks: [egress_sms_net]
+
+networks:
+  dmz_net:
+    driver: bridge
+  egress_sms_net:
+    driver: bridge
+  core_internal:
+    driver: bridge
+    internal: true
+  ocr_isolated:
+    driver: bridge
+    internal: true
+
+volumes:
+  rabbitmq_data:
+  rabbitmq_otp_data:
+  rabbitmq_core_definitions:
+  rabbitmq_otp_definitions:
+  minio_data:
+  matomo_db_data:
+  matomo_data:

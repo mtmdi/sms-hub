@@ -1,0 +1,394 @@
+{
+  "vhosts": [
+    {
+      "broker": "otp",
+      "name": "otp.dispatch"
+    },
+    {
+      "broker": "otp",
+      "name": "otp.dlr.reconcile"
+    },
+    {
+      "broker": "core",
+      "name": "campaign.bulk"
+    },
+    {
+      "broker": "core",
+      "name": "dlr.reconcile"
+    },
+    {
+      "broker": "core",
+      "name": "analytics.click"
+    },
+    {
+      "broker": "core",
+      "name": "ocr.extract"
+    }
+  ],
+  "exchanges": [
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "name": "otp.dispatch",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "name": "otp.dispatch.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "name": "otp.dlr.reconcile",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "name": "otp.dlr.reconcile.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "name": "campaign.bulk",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "name": "campaign.bulk.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "name": "dlr.reconcile",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "name": "dlr.reconcile.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "name": "analytics.click",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "name": "analytics.click.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "name": "ocr.extract",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "name": "ocr.extract.dlx",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "name": "otp.dispatch",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "otp.dispatch.dlx",
+        "x-dead-letter-routing-key": "otp.dispatch.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 1200,
+        "x-max-length-bytes": 4915200
+      }
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "name": "otp.dispatch.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "name": "otp.dlr.reconcile",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "otp.dlr.reconcile.dlx",
+        "x-dead-letter-routing-key": "otp.dlr.reconcile.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 5000,
+        "x-max-length-bytes": 20480000
+      }
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "name": "otp.dlr.reconcile.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "name": "campaign.bulk",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "campaign.bulk.dlx",
+        "x-dead-letter-routing-key": "campaign.bulk.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 25000,
+        "x-max-length-bytes": 102400000
+      }
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "name": "campaign.bulk.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "name": "dlr.reconcile",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "dlr.reconcile.dlx",
+        "x-dead-letter-routing-key": "dlr.reconcile.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 25000,
+        "x-max-length-bytes": 102400000
+      }
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "name": "dlr.reconcile.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "name": "analytics.click",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "analytics.click.dlx",
+        "x-dead-letter-routing-key": "analytics.click.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 15000,
+        "x-max-length-bytes": 61440000
+      }
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "name": "analytics.click.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "name": "ocr.extract",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "ocr.extract.dlx",
+        "x-dead-letter-routing-key": "ocr.extract.dlq",
+        "x-overflow": "reject-publish",
+        "x-max-length": 300,
+        "x-max-length-bytes": 1228800
+      }
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "name": "ocr.extract.dlq",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "source": "otp.dispatch",
+      "destination": "otp.dispatch",
+      "destination_type": "queue",
+      "routing_key": "otp.dispatch",
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dispatch",
+      "source": "otp.dispatch.dlx",
+      "destination": "otp.dispatch.dlq",
+      "destination_type": "queue",
+      "routing_key": "otp.dispatch.dlq",
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "source": "otp.dlr.reconcile",
+      "destination": "otp.dlr.reconcile",
+      "destination_type": "queue",
+      "routing_key": "otp.dlr.reconcile",
+      "arguments": {}
+    },
+    {
+      "broker": "otp",
+      "vhost": "otp.dlr.reconcile",
+      "source": "otp.dlr.reconcile.dlx",
+      "destination": "otp.dlr.reconcile.dlq",
+      "destination_type": "queue",
+      "routing_key": "otp.dlr.reconcile.dlq",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "source": "campaign.bulk",
+      "destination": "campaign.bulk",
+      "destination_type": "queue",
+      "routing_key": "campaign.bulk",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "campaign.bulk",
+      "source": "campaign.bulk.dlx",
+      "destination": "campaign.bulk.dlq",
+      "destination_type": "queue",
+      "routing_key": "campaign.bulk.dlq",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "source": "dlr.reconcile",
+      "destination": "dlr.reconcile",
+      "destination_type": "queue",
+      "routing_key": "dlr.reconcile",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "dlr.reconcile",
+      "source": "dlr.reconcile.dlx",
+      "destination": "dlr.reconcile.dlq",
+      "destination_type": "queue",
+      "routing_key": "dlr.reconcile.dlq",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "source": "analytics.click",
+      "destination": "analytics.click",
+      "destination_type": "queue",
+      "routing_key": "analytics.click",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "analytics.click",
+      "source": "analytics.click.dlx",
+      "destination": "analytics.click.dlq",
+      "destination_type": "queue",
+      "routing_key": "analytics.click.dlq",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "source": "ocr.extract",
+      "destination": "ocr.extract",
+      "destination_type": "queue",
+      "routing_key": "ocr.extract",
+      "arguments": {}
+    },
+    {
+      "broker": "core",
+      "vhost": "ocr.extract",
+      "source": "ocr.extract.dlx",
+      "destination": "ocr.extract.dlq",
+      "destination_type": "queue",
+      "routing_key": "ocr.extract.dlq",
+      "arguments": {}
+    }
+  ]
+}
