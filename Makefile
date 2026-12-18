@@ -44,10 +44,13 @@ migrate-up: check-dev-db-guard
 	edge_ro="$${SMSHUB_DB_EDGE_RO_USER:-smshub_dev_edge_ro}"; \
 	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
 	for migration in db/migrations/*.up.sql; do \
+		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+	done; \
+	for grant in db/grants/*.sql; do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 \
 			-v edge_ro_role="$$edge_ro" \
 			-v app_role="$$app_role" \
-			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
+			"$$SMSHUB_DB_MIGRATOR_URL" -f "$$grant"; \
 	done
 
 migrate-down: check-dev-db-guard
