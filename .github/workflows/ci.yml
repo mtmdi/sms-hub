@@ -16,10 +16,10 @@ jobs:
     name: Verify Phase 1A & 1B
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository (SHA-256 safe ref)
+      - name: Checkout repository (SHA-256 safe branch ref)
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.head_ref || github.ref_name }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
