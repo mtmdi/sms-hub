@@ -60,7 +60,7 @@ func sanitizeAttr(a slog.Attr) slog.Attr {
 		for i, item := range group {
 			cleaned[i] = sanitizeAttr(item)
 		}
-		return slog.GroupAttrs(a.Key, cleaned...)
+		return slog.Attr{Key: a.Key, Value: slog.GroupValue(cleaned...)}
 	default:
 		return a
 	}
