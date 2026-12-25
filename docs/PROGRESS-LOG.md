@@ -190,3 +190,11 @@ Read this file first to recover the current `sms-hub` project state in a new ses
 - **Verified Checks & Command Outputs** `make verify-phase1a` passed both quoted and unquoted ampersand DSN checks, database guard checks, and the 32-table, one-view, 97-index audit. `make verify-phase1b` passed OpenAPI 51 operations, 56 errors, 12 AsyncAPI channels, sqlc drift, OCR 4/4 tests, web build and Go race tests. `make test-domain` passed with 95.3% coverage and both fuzz tests. `make test-otp` passed. Combined `docker compose config --quiet` passed.
 - **Key Decisions & Locked State** Local Docker daemon was unavailable, so image builds remain unverified. The environment parser treats assignments as data and quotes exports. No frozen paths were modified.
 - **Next Active Step & Open Blockers** Open PR for Supervisor review and verify GitHub Actions. Build container images on a host with a running Docker daemon.
+
+## Cycle 022 — 2026-12-25 | FIX-RABBITMQ-DEFS-PR15 (RabbitMQ definitions split)
+
+- **Branch / PR / Merge SHA / Tag** PR #14 merged into main at `6f98a760f632ae73837ff1c73e8b7190e8956db4d9a2b26e7635af850ec2d164`. Branch `fix/rabbitmq-definitions-copy` starts from that commit. PR pending creation and merge.
+- **Artifacts Created or Modified** Commit `45350b551b688001f655f7b3ed36cffeea5a17507ee7d0279973500f76d05dcd` changed `docker-compose.yml` and `scripts/verify-phase1a.sh`. This entry appends `docs/PROGRESS-LOG.md`.
+- **Verified Checks & Command Outputs** `make verify-phase1a` passed the actual Compose Python splitter for OTP and core, with six primary queues, six DLQs, and matching vhosts, exchanges and bindings. `make verify-phase1b`, `make test-domain` and `make test-otp` passed. Domain coverage was 95.3%, with both fuzz tests passing.
+- **Key Decisions & Locked State** Broker definitions are copied before broker metadata is removed. The regression test runs with synthetic credentials in a temporary directory.
+- **Next Active Step & Open Blockers** Submit the PR for Supervisor review and verify GitHub Actions. Live SMS-hub CP-01 checks remain separate.
