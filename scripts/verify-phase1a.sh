@@ -378,7 +378,8 @@ printf '%s\n' 'PASS guard negative self-test: rejects smshub_prod and non-smshub
 
 if [ "$RUN_LIVE_DB_CHECK" = 1 ]; then
     if [ -z "${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then
-        eval "$("$0" --export-env .env)"
+        env_exports=$("$0" --export-env .env) || exit 1
+        eval "$env_exports"
     fi
     command -v "$PSQL" >/dev/null 2>&1 || { printf '%s\n' 'FAIL: psql is required when RUN_LIVE_DB_CHECK=1' >&2; exit 1; }
     make check-dev-db-guard

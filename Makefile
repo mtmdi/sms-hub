@@ -24,7 +24,7 @@ infra-down:
 
 check-dev-db-guard:
 	@set -eu; \
-	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then eval "$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env)"; fi; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then env_exports=$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env) || exit 1; eval "$$env_exports"; fi; \
 	"$(PYTHON)" -c 'import os; from urllib.parse import urlparse; \
 	bad = [n for n, v in (("SMSHUB_ENV", os.environ.get("SMSHUB_ENV", "")), ("PGDATABASE", os.environ.get("PGDATABASE", "")), ("SMSHUB_DB_MIGRATOR_URL", os.environ.get("SMSHUB_DB_MIGRATOR_URL", "")), ("SMSHUB_DB_APP_URL", os.environ.get("SMSHUB_DB_APP_URL", "")), ("SMSHUB_DB_EDGE_RO_URL", os.environ.get("SMSHUB_DB_EDGE_RO_URL", ""))) if "smshub_prod" in v.lower()]; \
 	bad and (_ for _ in ()).throw(SystemExit(f"GUARD FAIL: {bad[0]} references forbidden smshub_prod target")); \
@@ -40,7 +40,7 @@ check-dev-db-guard:
 
 migrate-up: check-dev-db-guard
 	@set -eu; \
-	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then eval "$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env)"; fi; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then env_exports=$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env) || exit 1; eval "$$env_exports"; fi; \
 	edge_ro="$${SMSHUB_DB_EDGE_RO_USER:-smshub_dev_edge_ro}"; \
 	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
 	for migration in $$(LC_ALL=C printf "%s\n" db/migrations/*.up.sql | LC_ALL=C sort); do \
@@ -55,14 +55,14 @@ migrate-up: check-dev-db-guard
 
 migrate-down: check-dev-db-guard
 	@set -eu; \
-	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then eval "$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env)"; fi; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then env_exports=$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env) || exit 1; eval "$$env_exports"; fi; \
 	for migration in $$(LC_ALL=C printf "%s\n" db/migrations/*.down.sql | LC_ALL=C sort -r); do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
 	done
 
 seed: check-dev-db-guard
 	@set -eu; \
-	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then eval "$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env)"; fi; \
+	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then env_exports=$$(PYTHON=\"$(PYTHON)\" ./scripts/verify-phase1a.sh --export-env .env) || exit 1; eval "$$env_exports"; fi; \
 	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
 	for seed in db/seeds/*.sql; do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 \
