@@ -5,11 +5,22 @@
 
 services:
   api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api
     image: smshub/api:phase1b
     container_name: smshub-api
     restart: unless-stopped
     environment:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      ASANAK_USERNAME: ${ASANAK_USERNAME:-}
+      ASANAK_PASSWORD: ${ASANAK_PASSWORD:-}
+      ASANAK_ACCOUNT_GROUP_ID: ${ASANAK_ACCOUNT_GROUP_ID:-}
+      ASANAK_SERVICE_LINE_1: ${ASANAK_SERVICE_LINE_1:-}
+      ASANAK_SERVICE_LINE_2: ${ASANAK_SERVICE_LINE_2:-}
+      ASANAK_PROMO_LINE_1: ${ASANAK_PROMO_LINE_1:-}
       TZ: ${TZ:-Asia/Tehran}
       HTTP_ADDR: ":8080"
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
@@ -36,11 +47,22 @@ services:
       - egress_sms_net
 
   worker-otp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-otp
     image: smshub/worker-otp:phase1b
     container_name: smshub-worker-otp
     restart: unless-stopped
     environment:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      ASANAK_USERNAME: ${ASANAK_USERNAME:-}
+      ASANAK_PASSWORD: ${ASANAK_PASSWORD:-}
+      ASANAK_ACCOUNT_GROUP_ID: ${ASANAK_ACCOUNT_GROUP_ID:-}
+      ASANAK_SERVICE_LINE_1: ${ASANAK_SERVICE_LINE_1:-}
+      ASANAK_SERVICE_LINE_2: ${ASANAK_SERVICE_LINE_2:-}
+      ASANAK_PROMO_LINE_1: ${ASANAK_PROMO_LINE_1:-}
       TZ: ${TZ:-Asia/Tehran}
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
       REDIS_OTP_URL: redis://redis-otp:6379/0
@@ -55,6 +77,11 @@ services:
       - egress_sms_net
 
   worker-bulk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-bulk
     image: smshub/worker-bulk:phase1b
     container_name: smshub-worker-bulk
     restart: unless-stopped
@@ -71,6 +98,11 @@ services:
       - egress_sms_net
 
   worker-analytics:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-analytics
     image: smshub/worker-analytics:phase1b
     container_name: smshub-worker-analytics
     restart: unless-stopped
@@ -90,6 +122,11 @@ services:
       - core_internal
 
   redirector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: redirector
     image: smshub/redirector:phase1b
     container_name: smshub-redirector
     restart: unless-stopped

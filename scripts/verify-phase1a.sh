@@ -2,6 +2,43 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = "--export-env" ]; then
+    exec "${PYTHON:-python3}" - "${2:?environment file required}" <<'PYENV'
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+values = dict(os.environ)
+lines = []
+for number, raw in enumerate(Path(sys.argv[1]).read_text().splitlines(), 1):
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    match = re.fullmatch(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)", line)
+    if not match:
+        raise SystemExit(f"Invalid environment assignment at line {number}")
+    key, value = match.groups()
+    if value.startswith(("'", '"')):
+        if len(value) < 2 or value[-1] != value[0]:
+            raise SystemExit(f"Unclosed environment quote at line {number}")
+        quote = value[0]
+        value = value[1:-1]
+    else:
+        quote = ""
+    if quote != "'":
+        def interpolate(item):
+            name = item.group(1) or item.group(2)
+            if name not in values:
+                raise SystemExit(f"Unknown environment variable {name} at line {number}")
+            return values[name]
+        value = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)", interpolate, value)
+    values[key] = value
+    lines.append("export " + key + "=" + shlex.quote(value))
+print("\n".join(lines))
+PYENV
+fi
+
 DOCKER=${DOCKER:-docker}
 PSQL=${PSQL:-psql}
 PYTHON=${PYTHON:-python3}
@@ -29,6 +66,24 @@ trap cleanup EXIT
 
 sh -n infra/minio/init-bucket.sh
 sh -n scripts/verify-phase1a.sh
+
+for quote in unquoted quoted; do
+    value='postgres://u:p@h:5432/smshub_dev?sslmode=prefer&application_name=smshub_migrator'
+    if [ "$quote" = quoted ]; then
+        printf 'SMSHUB_DB_MIGRATOR_URL="%s"\n' "$value" > "$verification_dir/env-test"
+    else
+        printf 'SMSHUB_DB_MIGRATOR_URL=%s\n' "$value" > "$verification_dir/env-test"
+    fi
+    parsed=$("$0" --export-env "$verification_dir/env-test")
+    ( eval "$parsed"; test "$SMSHUB_DB_MIGRATOR_URL" = "$value" )
+done
+rm -f "$verification_dir/env-test"
+printf '%s\n' 'PASS: quoted and unquoted DSNs retain ampersands'
+if grep -q 'dockerfile_inline' docker-compose.yml docker-compose.apps.yml; then
+    printf '%s\n' 'FAIL: inline Dockerfiles remain' >&2
+    exit 1
+fi
+python3 -c 'from pathlib import Path; import re; lines=Path(".env.example").read_text().splitlines(); urls=[x for x in lines if re.match(r"SMSHUB_DB_.*_URL=",x) and "&" in x]; assert urls and all(re.match(r"^[^=]+=\".*\"$",x) for x in urls)'
 
 compose_json=""
 if command -v "$DOCKER" >/dev/null 2>&1 && "$DOCKER" compose version >/dev/null 2>&1; then
@@ -323,9 +378,8 @@ printf '%s\n' 'PASS guard negative self-test: rejects smshub_prod and non-smshub
 
 if [ "$RUN_LIVE_DB_CHECK" = 1 ]; then
     if [ -z "${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then
-        set -a
-        . ./.env
-        set +a
+        env_exports=$("$0" --export-env .env) || exit 1
+        eval "$env_exports"
     fi
     command -v "$PSQL" >/dev/null 2>&1 || { printf '%s\n' 'FAIL: psql is required when RUN_LIVE_DB_CHECK=1' >&2; exit 1; }
     make check-dev-db-guard
