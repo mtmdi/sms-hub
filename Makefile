@@ -43,7 +43,7 @@ migrate-up: check-dev-db-guard
 	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
 	edge_ro="$${SMSHUB_DB_EDGE_RO_USER:-smshub_dev_edge_ro}"; \
 	app_role="$${SMSHUB_DB_APP_USER:-smshub_dev_app}"; \
-	for migration in db/migrations/*.up.sql; do \
+	for migration in $$(LC_ALL=C printf "%s\n" db/migrations/*.up.sql | LC_ALL=C sort); do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
 	done; \
 	for grant in db/grants/*.sql; do \
@@ -56,7 +56,7 @@ migrate-up: check-dev-db-guard
 migrate-down: check-dev-db-guard
 	@set -eu; \
 	if [ -z "$${SMSHUB_DB_MIGRATOR_URL:-}" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
-	for migration in $$(printf "%s\n" db/migrations/*.down.sql | sort -r); do \
+	for migration in $$(LC_ALL=C printf "%s\n" db/migrations/*.down.sql | LC_ALL=C sort -r); do \
 		"$(PSQL)" -X -v ON_ERROR_STOP=1 -1 "$$SMSHUB_DB_MIGRATOR_URL" -f "$$migration"; \
 	done
 

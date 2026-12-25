@@ -137,6 +137,7 @@ components:
           - farazsms-ippanel
           - sms-ir
           - ghasedak
+          - asanak
     DispatchIdPath:
       name: dispatch_id
       in: path
@@ -319,7 +320,7 @@ components:
       enum: [FAILOVER_ON_AMBIGUOUS_TIMEOUT, HOLD_ON_AMBIGUOUS_TIMEOUT]
     ProviderCode:
       type: string
-      enum: [KAVENEGAR, MELIPAYAMAK, FARAZSMS_IPPANEL, SMS_IR, GHASEDAK]
+      enum: [KAVENEGAR, MELIPAYAMAK, FARAZSMS_IPPANEL, SMS_IR, GHASEDAK, ASANAK]
     DlrProcessingStatus:
       type: string
       enum: [PENDING, APPLIED, QUARANTINED]
