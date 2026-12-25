@@ -5,6 +5,11 @@
 
 services:
   api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api
     image: smshub/api:phase1b
     container_name: smshub-api
     restart: unless-stopped
@@ -36,6 +41,11 @@ services:
       - egress_sms_net
 
   worker-otp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-otp
     image: smshub/worker-otp:phase1b
     container_name: smshub-worker-otp
     restart: unless-stopped
@@ -55,6 +65,11 @@ services:
       - egress_sms_net
 
   worker-bulk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-bulk
     image: smshub/worker-bulk:phase1b
     container_name: smshub-worker-bulk
     restart: unless-stopped
@@ -71,6 +86,11 @@ services:
       - egress_sms_net
 
   worker-analytics:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker-analytics
     image: smshub/worker-analytics:phase1b
     container_name: smshub-worker-analytics
     restart: unless-stopped
@@ -90,6 +110,11 @@ services:
       - core_internal
 
   redirector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: redirector
     image: smshub/redirector:phase1b
     container_name: smshub-redirector
     restart: unless-stopped
