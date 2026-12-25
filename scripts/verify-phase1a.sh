@@ -67,6 +67,49 @@ trap cleanup EXIT
 sh -n infra/minio/init-bucket.sh
 sh -n scripts/verify-phase1a.sh
 
+# Execute the actual Compose Python command using isolated synthetic credentials.
+"$PYTHON" - <<'PYRABBIT'
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+source = Path("docker-compose.yml").read_text()
+block = source.split("  rabbitmq-definitions:\n", 1)[1].split("\n  rabbitmq:\n", 1)[0]
+code = textwrap.dedent(block.split("      - |\n", 1)[1]).replace("$$", "$")
+original = json.loads(Path("infra/rabbitmq/definitions.json").read_text())
+snapshot = copy.deepcopy(original)
+with tempfile.TemporaryDirectory(prefix="smshub-definitions-") as root:
+    root = Path(root)
+    (root / "otp").mkdir()
+    (root / "core").mkdir()
+    script = code.replace('Path("/input/definitions.json")', f'Path({str(Path("infra/rabbitmq/definitions.json").resolve())!r})')
+    script = script.replace('Path(f"/output/{broker}/definitions.tmp")', f'Path({str(root)!r}) / broker / "definitions.tmp"')
+    script = script.replace('temporary.replace(f"/output/{broker}/definitions.json")', f'temporary.replace(Path({str(root)!r}) / broker / "definitions.json")')
+    environment = os.environ.copy()
+    for key in ("RABBITMQ_OTP_PASSWORD", "RABBITMQ_CORE_PASSWORD", "RABBITMQ_OCR_PASSWORD"):
+        environment[key] = "synthetic-test-value"
+    subprocess.run([sys.executable, "-c", script], env=environment, check=True)
+    combined = {}
+    for broker in ("otp", "core"):
+        result = json.loads((root / broker / "definitions.json").read_text())
+        for key in ("vhosts", "exchanges", "queues", "bindings"):
+            expected = [{k: v for k, v in item.items() if k != "broker"}
+                        for item in snapshot[key] if item.get("broker") == broker]
+            assert result[key] == expected, (broker, key)
+            assert all("broker" not in item for item in result[key])
+        combined[broker] = result
+    assert original == snapshot
+    queues = [item["name"] for result in combined.values() for item in result["queues"]]
+    assert len(queues) == len(set(queues)) == 12
+    assert sum(name.endswith(".dlq") for name in queues) == 6
+print("PASS RabbitMQ definition split: otp and core, 6 queues and 6 DLQs, source unchanged")
+PYRABBIT
+
 for quote in unquoted quoted; do
     value='postgres://u:p@h:5432/smshub_dev?sslmode=prefer&application_name=smshub_migrator'
     if [ "$quote" = quoted ]; then

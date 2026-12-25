@@ -48,7 +48,8 @@ services:
         os.umask(0o027)
         for broker in ("otp", "core"):
             output = {
-                key: [item for item in values if item["broker"] == broker]
+                key: [{k: v for k, v in item.items() if k != "broker"}
+                      for item in values if isinstance(item, dict) and item.get("broker") == broker]
                 for key, values in definitions.items()
             }
             lanes = {vhost["name"] for vhost in output["vhosts"]}
@@ -66,9 +67,6 @@ services:
                 queue_pattern = "^" + lane.replace(".", r"\.") + "$$"
                 output["permissions"].append({"user": user, "vhost": lane, "configure": "^$$",
                                                "write": queue_pattern, "read": queue_pattern})
-            for key in ("vhosts", "exchanges", "queues", "bindings"):
-                for item in output[key]:
-                    del item["broker"]
             temporary = Path(f"/output/{broker}/definitions.tmp")
             temporary.write_text(json.dumps(output))
             temporary.chmod(0o644)
