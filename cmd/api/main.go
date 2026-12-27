@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mtmdi/sms-hub/internal/adapters/sms/asanak"
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
+	"github.com/mtmdi/sms-hub/internal/modules/crm"
 	"github.com/mtmdi/sms-hub/internal/modules/otp"
 	"github.com/mtmdi/sms-hub/internal/platform/broker"
 	"github.com/mtmdi/sms-hub/internal/platform/cache"
@@ -130,6 +131,7 @@ func main() {
 		[]auth.PepperVersion{{KeyID: cfg.OTPAuthPepperKeyID, Secret: []byte(cfg.OTPAuthPepper)}},
 		"otp:send",
 	)
+	crm.RegisterRoutes(router, crm.NewService(pool, []byte(cfg.AdminJWTSecret)), bearerMW)
 	otp.RegisterOTPRoutes(router, otpSvc, apiKeyMW)
 	otp.RegisterAdminOTPRoutes(router, otpSvc, bearerMW)
 
