@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,7 +19,10 @@ import (
 
 // PostgresRepository implements Repository against PostgreSQL 16 via sqlcgen.Queries.
 type PostgresRepository struct {
-	pool     *pgxpool.Pool
+	pool interface {
+		sqlcgen.DBTX
+		Begin(context.Context) (pgx.Tx, error)
+	}
 	q        *sqlcgen.Queries
 	adapters map[ports.ProviderCode]ports.SmsProviderPort
 }
@@ -163,6 +169,13 @@ func (r *PostgresRepository) UpdateClientAppWithETag(ctx context.Context, client
 }
 
 func (r *PostgresRepository) CreateTemplate(ctx context.Context, tpl Template) (Template, error) {
+	line, err := r.q.GetSenderLineByID(ctx, tpl.LineID)
+	if err != nil {
+		return Template{}, err
+	}
+	if line.ProviderID != tpl.ProviderID || line.LineType != sqlcgen.SmsLineTypeSERVICEPATTERN || !line.IsActive || line.RetiredAt.Valid {
+		return Template{}, ports.ErrPromotionalLineForbiddenForOTP
+	}
 	schemaJSON, err := json.Marshal(tpl.ParameterSchema)
 	if err != nil {
 		return Template{}, err
@@ -208,11 +221,13 @@ func (r *PostgresRepository) ListTemplates(ctx context.Context, limit int) ([]Te
 	return out, nil
 }
 
-func (r *PostgresRepository) ResolveRoutePair(ctx context.Context, templateKey string) (ProviderRoute, Template, *ProviderRoute, *Template, error) {
+func (r *PostgresRepository) ResolveRoutePair(ctx context.Context, templateKey, phone string, at time.Time) (ProviderRoute, Template, *ProviderRoute, *Template, error) {
 	providers, err := r.q.ListActiveSMSProvidersByLineType(ctx, sqlcgen.SmsLineTypeSERVICEPATTERN)
 	if err != nil {
 		return ProviderRoute{}, Template{}, nil, nil, err
 	}
+	// Account creation timestamps can be equal for a seeded pair.
+	sort.SliceStable(providers, func(i, j int) bool { return routeRank(providers[i].AccountKey) < routeRank(providers[j].AccountKey) })
 	var routes []ProviderRoute
 	var tpls []Template
 	for _, p := range providers {
@@ -220,23 +235,32 @@ func (r *PostgresRepository) ResolveRoutePair(ctx context.Context, templateKey s
 			TemplateKey: templateKey,
 			ProviderID:  p.ProviderID,
 		})
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
+		if err != nil {
+			return ProviderRoute{}, Template{}, nil, nil, err
+		}
 		lineRow, err := r.q.GetSenderLineByID(ctx, tplRow.LineID)
-		if err != nil || !lineRow.IsActive || lineRow.LineType != sqlcgen.SmsLineTypeSERVICEPATTERN {
+		if err != nil {
+			return ProviderRoute{}, Template{}, nil, nil, err
+		}
+		if lineRow.ProviderID != p.ProviderID || lineRow.RetiredAt.Valid || !lineRow.IsActive || lineRow.LineType != sqlcgen.SmsLineTypeSERVICEPATTERN {
 			continue
 		}
 		tpl, err := templateFromSQL(tplRow)
 		if err != nil {
-			continue
+			return ProviderRoute{}, Template{}, nil, nil, err
 		}
 		credRef := p.CredentialsRef
 		if lineRow.CredentialsRef.Valid && lineRow.CredentialsRef.String != "" {
 			credRef = lineRow.CredentialsRef.String
 		}
 		provCode := ports.ProviderCode(p.ProviderCode)
-		routes = append(routes, ProviderRoute{
+		if r.adapters[provCode] == nil {
+			continue
+		}
+		route := ProviderRoute{
 			ProviderID:             p.ProviderID,
 			ProviderCode:           provCode,
 			LineID:                 lineRow.LineID,
@@ -247,8 +271,15 @@ func (r *PostgresRepository) ResolveRoutePair(ctx context.Context, templateKey s
 			LowBalanceThresholdIRR: p.LowBalanceThresholdIrr,
 			SupportsLocalIDLookup:  p.SupportsDeterministicLocalIDLookup,
 			ProviderAdapter:        r.adapters[provCode],
-		})
+		}
+		if err := loadTariffs(ctx, r.q, &route, phone, at); err != nil {
+			return ProviderRoute{}, Template{}, nil, nil, err
+		}
+		routes = append(routes, route)
 		tpls = append(tpls, tpl)
+		if len(routes) == 2 {
+			break
+		}
 	}
 	if len(routes) == 0 {
 		return ProviderRoute{}, Template{}, nil, nil, ErrTemplateNotFound
@@ -305,19 +336,27 @@ func (r *PostgresRepository) InsertDispatch(ctx context.Context, rec DispatchRec
 	if rec.SecondaryProviderID != nil && *rec.SecondaryProviderID != "" {
 		_ = secID.Scan(*rec.SecondaryProviderID)
 	}
-	_, err := r.q.InsertOTPDispatch(ctx, sqlcgen.InsertOTPDispatchParams{
-		CreatedAt:              rec.CreatedAt,
-		DispatchID:             rec.DispatchID,
-		IdempotencyKey:         nil,
-		ClientAppID:            rec.ClientAppID,
-		PhoneE164:              rec.PhoneE164,
-		TemplateID:             rec.TemplateID,
-		Purpose:                rec.Purpose,
-		PrimaryProviderID:      rec.PrimaryProviderID,
-		SecondaryProviderID:    secID,
-		AmbiguousTimeoutPolicy: sqlcgen.OtpTimeoutPolicy(rec.AmbiguousTimeoutPolicy),
-		Status:                 sqlcgen.OtpDispatchStatus(rec.Status),
-		ExpiresAt:              rec.ExpiresAt,
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.q.WithTx(tx)
+		_, err := q.InsertOTPDispatchKey(ctx, sqlcgen.InsertOTPDispatchKeyParams{DispatchID: rec.DispatchID, DispatchCreatedAt: rec.CreatedAt, ClientAppID: rec.ClientAppID, IdempotencyExpiresAt: rec.CreatedAt.Add(24 * time.Hour)})
+		if err != nil {
+			return fmt.Errorf("dispatch identity: %w", err)
+		}
+		_, err = q.InsertOTPDispatch(ctx, sqlcgen.InsertOTPDispatchParams{
+			CreatedAt:              rec.CreatedAt,
+			DispatchID:             rec.DispatchID,
+			IdempotencyKey:         nil,
+			ClientAppID:            rec.ClientAppID,
+			PhoneE164:              rec.PhoneE164,
+			TemplateID:             rec.TemplateID,
+			Purpose:                rec.Purpose,
+			PrimaryProviderID:      rec.PrimaryProviderID,
+			SecondaryProviderID:    secID,
+			AmbiguousTimeoutPolicy: sqlcgen.OtpTimeoutPolicy(rec.AmbiguousTimeoutPolicy),
+			Status:                 sqlcgen.OtpDispatchStatus(rec.Status),
+			ExpiresAt:              rec.ExpiresAt,
+		})
+		return err
 	})
 	return rec, err
 }
@@ -327,27 +366,32 @@ func (r *PostgresRepository) GetDispatch(ctx context.Context, dispatchID, client
 		SELECT d.created_at, d.dispatch_id, d.client_app_id, d.phone_e164::text, d.template_id,
 		       t.template_key, t.template_version, d.purpose, d.primary_provider_id, d.secondary_provider_id::text,
 		       d.provider_message_id, d.ambiguous_timeout_policy::text, d.failover_triggered,
-		       d.ambiguous_duplicate_risk, d.status::text, d.latency_ms, d.expires_at, d.updated_at
+		       d.ambiguous_duplicate_risk, d.status::text, d.latency_ms, d.expires_at, d.updated_at, d.final_provider_id::text, p.provider_code
 		FROM public.otp_dispatches d
+		LEFT JOIN public.sms_providers p ON p.provider_id=d.final_provider_id
 		JOIN public.otp_templates t ON t.template_id = d.template_id
 		WHERE d.dispatch_id = $1::uuid AND d.client_app_id = $2::uuid
 		LIMIT 1`, dispatchID, clientAppID)
 
 	var rec DispatchRecord
-	var secID pgtype.Text
+	var secID, code pgtype.Text
 	var pmID pgtype.Text
 	var lat pgtype.Int4
 	err := row.Scan(
 		&rec.CreatedAt, &rec.DispatchID, &rec.ClientAppID, &rec.PhoneE164, &rec.TemplateID,
 		&rec.TemplateKey, &rec.TemplateVersion, &rec.Purpose, &rec.PrimaryProviderID, &secID,
 		&pmID, &rec.AmbiguousTimeoutPolicy, &rec.FailoverTriggered,
-		&rec.AmbiguousDuplicateRisk, &rec.Status, &lat, &rec.ExpiresAt, &rec.UpdatedAt,
+		&rec.AmbiguousDuplicateRisk, &rec.Status, &lat, &rec.ExpiresAt, &rec.UpdatedAt, &rec.FinalProviderID, &code,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return DispatchRecord{}, ErrDispatchNotFound
 	}
 	if err != nil {
 		return DispatchRecord{}, err
+	}
+	if code.Valid {
+		v := ports.ProviderCode(code.String)
+		rec.FinalProviderCode = &v
 	}
 	rec.MaskedPhone = maskWirePhone(rec.PhoneE164)
 	if secID.Valid {
@@ -365,14 +409,20 @@ func (r *PostgresRepository) GetDispatch(ctx context.Context, dispatchID, client
 	return rec, nil
 }
 
-func (r *PostgresRepository) UpdateDispatchOutcome(ctx context.Context, dispatchID string, status string, _ *ports.ProviderCode, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error) {
+func (r *PostgresRepository) UpdateDispatchOutcome(ctx context.Context, dispatchID string, status string, winner *ProviderRoute, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error) {
 	var pm pgtype.Text
 	if providerMsgID != nil {
 		pm = pgtype.Text{String: *providerMsgID, Valid: true}
 	}
-	_, err := r.pool.Exec(ctx, `
+	var id *string
+	var code *ports.ProviderCode
+	if winner != nil {
+		id = &winner.ProviderID
+		code = &winner.ProviderCode
+	}
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE public.otp_dispatches
-		SET provider_message_id = $1,
+		SET final_provider_id=$8::uuid, provider_message_id = $1,
 		    failover_triggered = $2,
 		    ambiguous_duplicate_risk = $3,
 		    status = $4::otp_dispatch_status,
@@ -380,12 +430,15 @@ func (r *PostgresRepository) UpdateDispatchOutcome(ctx context.Context, dispatch
 		    row_version = row_version + 1,
 		    updated_at = $6
 		WHERE dispatch_id = $7::uuid`,
-		pm, failover, ambiguousRisk, status, latencyMs, now, dispatchID,
+		pm, failover, ambiguousRisk, status, latencyMs, now, dispatchID, id,
 	)
 	if err != nil {
 		return DispatchRecord{}, err
 	}
-	return DispatchRecord{
+	if tag.RowsAffected() != 1 {
+		return DispatchRecord{}, ErrDispatchNotFound
+	}
+	return DispatchRecord{FinalProviderID: id, FinalProviderCode: code, ProviderMessageID: providerMsgID,
 		DispatchID:             dispatchID,
 		Status:                 status,
 		FailoverTriggered:      failover,
@@ -394,10 +447,26 @@ func (r *PostgresRepository) UpdateDispatchOutcome(ctx context.Context, dispatch
 	}, nil
 }
 
-func (r *PostgresRepository) InsertAttempt(ctx context.Context, att AttemptRecord) error {
+func (r *PostgresRepository) InsertAttemptWithEstimate(ctx context.Context, att AttemptRecord, entry CostLedgerEstimateRecord) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		q := r.q.WithTx(tx)
+		if err := insertAttempt(ctx, q, att); err != nil {
+			return fmt.Errorf("insert attempt: %w", err)
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO public.event_dedup_keys(namespace,dedup_key,event_at,expires_at) VALUES ('BILLING',$1,$2::timestamptz,'infinity')`, entry.DedupKey, entry.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("billing identity: %w", err)
+		}
+		if err := insertCostEstimate(ctx, q, entry); err != nil {
+			return fmt.Errorf("insert estimate: %w", err)
+		}
+		return nil
+	})
+}
+func insertAttempt(ctx context.Context, q *sqlcgen.Queries, att AttemptRecord) error {
 	var tplID pgtype.UUID
 	_ = tplID.Scan(att.OTPTemplateID)
-	_, err := r.q.InsertSMSDispatchAttempt(ctx, sqlcgen.InsertSMSDispatchAttemptParams{
+	_, err := q.InsertSMSDispatchAttempt(ctx, sqlcgen.InsertSMSDispatchAttemptParams{
 		AttemptID:            att.AttemptID,
 		OtpDispatchID:        pgtype.UUID{Valid: true, Bytes: uuidBytes(att.DispatchID)},
 		OtpDispatchCreatedAt: pgtype.Timestamptz{Time: att.DispatchCreatedAt, Valid: true},
@@ -440,10 +509,10 @@ func (r *PostgresRepository) UpdateAttemptOutcome(ctx context.Context, attemptID
 	return err
 }
 
-func (r *PostgresRepository) InsertCostEstimate(ctx context.Context, entry CostLedgerEstimateRecord) error {
+func insertCostEstimate(ctx context.Context, q *sqlcgen.Queries, entry CostLedgerEstimateRecord) error {
 	var appID pgtype.UUID
 	_ = appID.Scan(entry.ClientAppID)
-	_, err := r.q.InsertSMSCostLedgerEstimate(ctx, sqlcgen.InsertSMSCostLedgerEstimateParams{
+	_, err := q.InsertSMSCostLedgerEstimate(ctx, sqlcgen.InsertSMSCostLedgerEstimateParams{
 		CreatedAt:           entry.CreatedAt,
 		LedgerEntryID:       entry.LedgerEntryID,
 		DedupKey:            entry.DedupKey,
@@ -531,4 +600,43 @@ func uuidBytes(u string) [16]byte {
 	var uid pgtype.UUID
 	_ = uid.Scan(u)
 	return uid.Bytes
+}
+
+func routeRank(key string) int {
+	switch key {
+	case "asanak_service_primary":
+		return 0
+	case "asanak_service_secondary":
+		return 1
+	}
+	return 2
+}
+
+type tariffReader interface {
+	GetEffectiveProviderTariff(context.Context, sqlcgen.GetEffectiveProviderTariffParams) (sqlcgen.ProviderTariff, error)
+}
+
+func loadTariffs(ctx context.Context, q tariffReader, r *ProviderRoute, phone string, at time.Time) error {
+	for _, enc := range []sqlcgen.SmsEncoding{sqlcgen.SmsEncodingGSM7, sqlcgen.SmsEncodingUCS2} {
+		t, err := q.GetEffectiveProviderTariff(ctx, sqlcgen.GetEffectiveProviderTariffParams{ProviderID: r.ProviderID, Encoding: enc, AtTime: at, NormalizedDigits: strings.TrimPrefix(phone, "+")})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("lookup %s tariff: %w", enc, err)
+		}
+		if enc == sqlcgen.SmsEncodingGSM7 {
+			r.TariffIDGSM7, r.UnitTariffGSM7IRR = t.TariffID, t.UnitTariffIrr
+		} else {
+			r.TariffIDUCS2, r.UnitTariffUCS2IRR = t.TariffID, t.UnitTariffIrr
+		}
+	}
+	return nil
+}
+
+// ClaimDispatch prevents concurrent broker redeliveries from sending twice.
+func (r *PostgresRepository) ClaimDispatch(ctx context.Context, id string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE public.otp_dispatches SET status='DISPATCHING',
+ row_version=row_version+1, updated_at=now() WHERE dispatch_id=$1::uuid AND status='QUEUED'`, id)
+	return tag.RowsAffected() == 1, err
 }

@@ -55,6 +55,7 @@ func main() {
 	}
 
 	asanakAdapter, err := asanak.New(asanak.Config{
+		BaseURL: os.Getenv("ASANAK_BASE_URL"),
 		ResolveCreds: func(_ context.Context, _ string) (asanak.Credentials, error) {
 			return asanak.Credentials{
 				Username:       os.Getenv("ASANAK_USERNAME"),

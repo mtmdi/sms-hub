@@ -19,17 +19,17 @@ import (
 )
 
 var (
-	ErrClientAppNotFound     = errors.New("otp client app not found")
-	ErrClientAppKeyConflict  = errors.New("otp client app_key already exists")
-	ErrTemplateNotFound      = errors.New("active OTP template or service route not found")
-	ErrTemplateParamInvalid  = errors.New("OTP tokens or purpose mismatch template schema")
-	ErrTemplateConflict      = errors.New("OTP template version already registered for provider line")
-	ErrDispatchNotFound      = errors.New("OTP dispatch not found")
-	ErrETagMismatch          = errors.New("client app updated_at ETag mismatch")
+	ErrClientAppNotFound    = errors.New("otp client app not found")
+	ErrClientAppKeyConflict = errors.New("otp client app_key already exists")
+	ErrTemplateNotFound     = errors.New("active OTP template or service route not found")
+	ErrTemplateParamInvalid = errors.New("OTP tokens or purpose mismatch template schema")
+	ErrTemplateConflict     = errors.New("OTP template version already registered for provider line")
+	ErrDispatchNotFound     = errors.New("OTP dispatch not found")
+	ErrETagMismatch         = errors.New("client app updated_at ETag mismatch")
 )
 
 var (
-	slugPattern       = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+	slugPattern         = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 	templatePlaceholder = regexp.MustCompile(`\{\{([a-zA-Z0-9_]+)\}\}`)
 )
 
@@ -52,20 +52,20 @@ type ClientApp struct {
 
 // ProviderRoute captures a provider + sender line + tariff configuration for OTP routing.
 type ProviderRoute struct {
-	ProviderID                string
-	ProviderCode              ports.ProviderCode
-	LineID                    string
-	LineNumber                string
-	LineType                  ports.LineType
-	AccountGroupID            string
-	CredentialsRef            string
-	WalletBalanceIRR          *int64
-	LowBalanceThresholdIRR    int64
-	TariffID                  string
-	UnitTariffGSM7IRR         int64
-	UnitTariffUCS2IRR         int64
-	SupportsLocalIDLookup     bool
-	ProviderAdapter           ports.SmsProviderPort
+	ProviderID                 string
+	ProviderCode               ports.ProviderCode
+	LineID                     string
+	LineNumber                 string
+	LineType                   ports.LineType
+	AccountGroupID             string
+	CredentialsRef             string
+	WalletBalanceIRR           *int64
+	LowBalanceThresholdIRR     int64
+	TariffIDGSM7, TariffIDUCS2 string
+	UnitTariffGSM7IRR          int64
+	UnitTariffUCS2IRR          int64
+	SupportsLocalIDLookup      bool
+	ProviderAdapter            ports.SmsProviderPort
 }
 
 // TemplateParamRule constrains one token key inside parameter_schema.
@@ -105,6 +105,7 @@ type DispatchRecord struct {
 	Purpose                string              `json:"purpose"`
 	PrimaryProviderID      string              `json:"primary_provider_id"`
 	SecondaryProviderID    *string             `json:"secondary_provider_id,omitempty"`
+	FinalProviderID        *string             `json:"-"`
 	FinalProviderCode      *ports.ProviderCode `json:"provider_used"`
 	ProviderMessageID      *string             `json:"provider_message_id,omitempty"`
 	AmbiguousTimeoutPolicy string              `json:"ambiguous_timeout_policy"`
@@ -166,17 +167,17 @@ type Repository interface {
 
 	CreateTemplate(ctx context.Context, tpl Template) (Template, error)
 	ListTemplates(ctx context.Context, limit int) ([]Template, error)
-	ResolveRoutePair(ctx context.Context, templateKey string) (primaryRoute ProviderRoute, primaryTpl Template, secondaryRoute *ProviderRoute, secondaryTpl *Template, err error)
+	ResolveRoutePair(ctx context.Context, templateKey, phone string, at time.Time) (primaryRoute ProviderRoute, primaryTpl Template, secondaryRoute *ProviderRoute, secondaryTpl *Template, err error)
 	ListActiveRoutes(ctx context.Context) ([]ProviderRoute, error)
 	UpdateWalletBalance(ctx context.Context, providerID string, balanceIRR int64, observedAt time.Time) error
 
+	ClaimDispatch(ctx context.Context, id string) (bool, error)
 	InsertDispatch(ctx context.Context, rec DispatchRecord) (DispatchRecord, error)
 	GetDispatch(ctx context.Context, dispatchID, clientAppID string) (DispatchRecord, error)
-	UpdateDispatchOutcome(ctx context.Context, dispatchID string, status string, finalProvider *ports.ProviderCode, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error)
+	UpdateDispatchOutcome(ctx context.Context, dispatchID string, status string, finalProvider *ProviderRoute, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error)
 
-	InsertAttempt(ctx context.Context, att AttemptRecord) error
+	InsertAttemptWithEstimate(ctx context.Context, att AttemptRecord, entry CostLedgerEstimateRecord) error
 	UpdateAttemptOutcome(ctx context.Context, attemptID, outcome, deliveryStatus string, providerMsgID, failureCode *string, ambiguousRisk bool, acceptedAt *time.Time) error
-	InsertCostEstimate(ctx context.Context, entry CostLedgerEstimateRecord) error
 }
 
 // ClientAppPatch holds optional PATCH fields for otp_client_apps.
@@ -360,7 +361,7 @@ func (r *MemoryRepository) ListTemplates(_ context.Context, limit int) ([]Templa
 	return out, nil
 }
 
-func (r *MemoryRepository) ResolveRoutePair(_ context.Context, templateKey string) (ProviderRoute, Template, *ProviderRoute, *Template, error) {
+func (r *MemoryRepository) ResolveRoutePair(_ context.Context, templateKey, _ string, _ time.Time) (ProviderRoute, Template, *ProviderRoute, *Template, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -429,7 +430,7 @@ func (r *MemoryRepository) GetDispatch(_ context.Context, dispatchID, clientAppI
 	return rec, nil
 }
 
-func (r *MemoryRepository) UpdateDispatchOutcome(_ context.Context, dispatchID string, status string, finalProvider *ports.ProviderCode, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error) {
+func (r *MemoryRepository) UpdateDispatchOutcome(_ context.Context, dispatchID string, status string, finalProvider *ProviderRoute, providerMsgID *string, failover, ambiguousRisk bool, latencyMs int, now time.Time) (DispatchRecord, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	rec, ok := r.dispatches[dispatchID]
@@ -438,7 +439,9 @@ func (r *MemoryRepository) UpdateDispatchOutcome(_ context.Context, dispatchID s
 	}
 	rec.Status = status
 	if finalProvider != nil {
-		fp := *finalProvider
+		id := finalProvider.ProviderID
+		rec.FinalProviderID = &id
+		fp := finalProvider.ProviderCode
 		rec.FinalProviderCode = &fp
 	}
 	if providerMsgID != nil {
@@ -454,10 +457,11 @@ func (r *MemoryRepository) UpdateDispatchOutcome(_ context.Context, dispatchID s
 	return rec, nil
 }
 
-func (r *MemoryRepository) InsertAttempt(_ context.Context, att AttemptRecord) error {
+func (r *MemoryRepository) InsertAttemptWithEstimate(_ context.Context, att AttemptRecord, entry CostLedgerEstimateRecord) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.attempts[att.AttemptID] = att
+	r.ledger = append(r.ledger, entry)
 	return nil
 }
 
@@ -475,13 +479,6 @@ func (r *MemoryRepository) UpdateAttemptOutcome(_ context.Context, attemptID, ou
 	att.AmbiguousDuplicateRisk = ambiguousRisk
 	att.AcceptedAt = acceptedAt
 	r.attempts[attemptID] = att
-	return nil
-}
-
-func (r *MemoryRepository) InsertCostEstimate(_ context.Context, entry CostLedgerEstimateRecord) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.ledger = append(r.ledger, entry)
 	return nil
 }
 
@@ -565,4 +562,16 @@ func sha256Bytes(parts ...string) []byte {
 	raw, _ := json.Marshal(parts)
 	sum := sha256.Sum256(raw)
 	return sum[:]
+}
+
+func (r *MemoryRepository) ClaimDispatch(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec := r.dispatches[id]
+	if rec.Status != "QUEUED" {
+		return false, nil
+	}
+	rec.Status = "DISPATCHING"
+	r.dispatches[id] = rec
+	return true, nil
 }
