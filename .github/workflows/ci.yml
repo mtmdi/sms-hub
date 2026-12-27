@@ -84,6 +84,9 @@ jobs:
       - name: Enforce Phase 3 OTP gateway, auth, and Asanak adapter race tests
         run: make test-otp
 
+      - name: Enforce Phase 4 CRM race tests
+        run: make test-crm
+
       - name: Install web dependencies
         run: npm --prefix web ci
 
