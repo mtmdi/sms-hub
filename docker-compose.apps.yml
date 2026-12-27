@@ -15,6 +15,10 @@ services:
     restart: unless-stopped
     environment:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?set ADMIN_JWT_SECRET}
+      OTP_AUTH_PEPPER: ${OTP_AUTH_PEPPER:?set OTP_AUTH_PEPPER}
+      OTP_AEAD_KEY_HEX: ${OTP_AEAD_KEY_HEX:?set OTP_AEAD_KEY_HEX}
+      ASANAK_BASE_URL: ${ASANAK_BASE_URL:-https://sms.asanak.ir/webservice/v2rest}
       ASANAK_USERNAME: ${ASANAK_USERNAME:-}
       ASANAK_PASSWORD: ${ASANAK_PASSWORD:-}
       ASANAK_ACCOUNT_GROUP_ID: ${ASANAK_ACCOUNT_GROUP_ID:-}
@@ -25,8 +29,8 @@ services:
       HTTP_ADDR: ":8080"
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
       REDIS_OTP_URL: redis://redis-otp:6379/0
-      RABBITMQ_OTP_URL: amqp://guest:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
-      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
+      RABBITMQ_OTP_URL: amqp://otp_runtime:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
+      RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: ocr-transient
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
@@ -57,6 +61,10 @@ services:
     restart: unless-stopped
     environment:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?set ADMIN_JWT_SECRET}
+      OTP_AUTH_PEPPER: ${OTP_AUTH_PEPPER:?set OTP_AUTH_PEPPER}
+      OTP_AEAD_KEY_HEX: ${OTP_AEAD_KEY_HEX:?set OTP_AEAD_KEY_HEX}
+      ASANAK_BASE_URL: ${ASANAK_BASE_URL:-https://sms.asanak.ir/webservice/v2rest}
       ASANAK_USERNAME: ${ASANAK_USERNAME:-}
       ASANAK_PASSWORD: ${ASANAK_PASSWORD:-}
       ASANAK_ACCOUNT_GROUP_ID: ${ASANAK_ACCOUNT_GROUP_ID:-}
@@ -66,7 +74,7 @@ services:
       TZ: ${TZ:-Asia/Tehran}
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
       REDIS_OTP_URL: redis://redis-otp:6379/0
-      RABBITMQ_OTP_URL: amqp://guest:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
+      RABBITMQ_OTP_URL: amqp://otp_runtime:${RABBITMQ_OTP_PASSWORD}@rabbitmq-otp:5672/otp.dispatch
     depends_on:
       rabbitmq-otp:
         condition: service_healthy
@@ -89,7 +97,7 @@ services:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
       TZ: ${TZ:-Asia/Tehran}
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
-      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
+      RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/campaign.bulk
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -110,7 +118,7 @@ services:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
       TZ: ${TZ:-Asia/Tehran}
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
-      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
+      RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
       MATOMO_URL: http://matomo:80/matomo.php
       MATOMO_SITE_ID: ${MATOMO_SITE_ID:-1}
     depends_on:
@@ -136,7 +144,7 @@ services:
       HTTP_ADDR: ":8081"
       SMSHUB_DB_EDGE_RO_URL: ${SMSHUB_DB_EDGE_RO_URL}
       REDIS_EDGE_URL: redis://redis-edge:6379/0
-      RABBITMQ_CORE_URL: amqp://guest:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
+      RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
     ports:
       - "8081:8081"
     depends_on:
@@ -159,7 +167,7 @@ services:
       TZ: ${TZ:-Asia/Tehran}
       OCR_EXTRACTOR_PROFILE: DBEAVER_GRID_12COL
       OCR_QUEUE_NAME: ocr.extract
-      RABBITMQ_OCR_URL: amqp://ocr_worker:${RABBITMQ_OCR_PASSWORD}@rabbitmq:5672/ocr.extract
+      RABBITMQ_OCR_URL: amqp://ocr_runtime:${RABBITMQ_OCR_PASSWORD}@rabbitmq:5672/ocr.extract
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: ocr-transient
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}

@@ -122,6 +122,28 @@ abort("ERROR: docker-compose.apps.yml must NOT define postgres") if svcs.key?("p
   abort("ERROR: missing service #{svc} in docker-compose.apps.yml") unless svcs.key?(svc)
 end
 
+abort("ERROR: guest AMQP credentials") if File.read("docker-compose.apps.yml").include?("amqp://guest:")
+%w[api worker-otp].each do |service|
+  %w[ADMIN_JWT_SECRET OTP_AUTH_PEPPER OTP_AEAD_KEY_HEX].each do |key|
+    expected = "${#{key}:?set #{key}}"
+    abort("ERROR: #{service} missing #{key}") unless svcs.dig(service, "environment", key) == expected
+  end
+end
+definitions = YAML.safe_load(File.read("infra/rabbitmq/definitions.json"))
+[
+  ["OTP", "otp_runtime", "rabbitmq-otp", "otp.dispatch", %w[api worker-otp]],
+  ["CORE", "core_runtime", "rabbitmq", "campaign.bulk", %w[api worker-bulk]],
+  ["CORE", "core_runtime", "rabbitmq", "analytics.click", %w[worker-analytics redirector]],
+  ["OCR", "ocr_runtime", "rabbitmq", "ocr.extract", %w[ocr-worker]]
+].each do |scope, user, host, lane, services|
+  broker = scope == "OTP" ? "otp" : "core"
+  abort("ERROR: missing #{lane}") unless definitions["vhosts"].include?({"broker"=>broker, "name"=>lane})
+  expected = "amqp://#{user}:${RABBITMQ_#{scope}_PASSWORD}@#{host}:5672/#{lane}"
+  services.each do |service|
+    abort("ERROR: #{service} AMQP mismatch") unless svcs.dig(service, "environment", "RABBITMQ_#{scope}_URL") == expected
+  end
+end
+puts "PASS: AMQP runtime users, vhosts and OTP secret forwarding"
 ocr = svcs["ocr-worker"]
 abort("ERROR: ocr-worker must ONLY attach to ocr_isolated network") unless ocr["networks"] == ["ocr_isolated"]
 ocr_env = (ocr["environment"] || {}).keys
