@@ -198,3 +198,11 @@ Read this file first to recover the current `sms-hub` project state in a new ses
 - **Verified Checks & Command Outputs** `make verify-phase1a` passed the actual Compose Python splitter for OTP and core, with six primary queues, six DLQs, and matching vhosts, exchanges and bindings. `make verify-phase1b`, `make test-domain` and `make test-otp` passed. Domain coverage was 95.3%, with both fuzz tests passing.
 - **Key Decisions & Locked State** Broker definitions are copied before broker metadata is removed. The regression test runs with synthetic credentials in a temporary directory.
 - **Next Active Step & Open Blockers** Submit the PR for Supervisor review and verify GitHub Actions. Live SMS-hub CP-01 checks remain separate.
+
+## Cycle 023 - 2026-12-27 | FIX-CP02-OTP-PERSISTENCE-AND-COMPOSE-PR16
+
+- **Branch / PR / Merge SHA / Tag** PR #15 merged at `125dd19233615a5aaed2f4743f82a670fd2249aed56b892da22f9eb0bbefc9df`. Branch `fix/cp02-otp-persistence-and-compose` starts there for PR #16.
+- **Artifacts Created or Modified** `1b7f24d8d62b939a0441ccbab95fa0df98d4d966bcf6cd71765c544f47e90f34` updates both Asanak entry points and OTP routing, dispatch identity, transactional estimates, provider readback and regression tests. `4fec2713762a445033d01e59597f298bf9a11653f3383bb47ff9f3e188982ef5` updates the Compose overlay, sample environment and Phase 1B checks. This cycle appends the progress log.
+- **Verified Checks & Command Outputs** Prior live CP-01 PASS after PR #15. CP-02 Steps 1-3 PASS per Supervisor handoff. Local sqlc zero drift, Go vet/build, uncached race suite, make test-otp, make test-domain (95.3%, both fuzz targets), make verify-phase1a (static) and make verify-phase1b passed. Docker CLI unavailable locally. Combined Compose validation pending CI.
+- **Key Decisions & Locked State** Dispatch claims prevent concurrent replay. Attempt and billing writes must commit before sending. OCR keeps its dedicated ocr_runtime identity.
+- **Next Active Step & Open Blockers** Supervisor review of PR #16 followed by live CP-02 Step 4. No deployment hosts accessed this cycle.
