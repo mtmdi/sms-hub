@@ -59,6 +59,7 @@ func main() {
 	}
 
 	asanakAdapter, err := asanak.New(asanak.Config{
+		BaseURL:      os.Getenv("ASANAK_BASE_URL"),
 		ResolveCreds: envAsanakCredentialsResolver,
 	})
 	if err != nil {

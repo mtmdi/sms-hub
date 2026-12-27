@@ -62,20 +62,20 @@ type AlertEvent struct {
 
 // ServiceConfig configures OTP gateway invariants and timeouts.
 type ServiceConfig struct {
-	AuthPepper           []byte
-	AuthPepperKeyID      string
-	AEADKey              []byte
-	AEADKeyID            string
-	GlobalHourlyCap      int
-	GlobalDailyCap       int
-	DefaultCooldownSec   int
-	IdempotencyTTL       time.Duration
-	DispatchExpiresIn    time.Duration
-	ProviderIOTimeout    time.Duration
-	LocalIDLookupCap     time.Duration
-	NowFn                func() time.Time
-	AlertHook            func(AlertEvent)
-	Logger               *slog.Logger
+	AuthPepper         []byte
+	AuthPepperKeyID    string
+	AEADKey            []byte
+	AEADKeyID          string
+	GlobalHourlyCap    int
+	GlobalDailyCap     int
+	DefaultCooldownSec int
+	IdempotencyTTL     time.Duration
+	DispatchExpiresIn  time.Duration
+	ProviderIOTimeout  time.Duration
+	LocalIDLookupCap   time.Duration
+	NowFn              func() time.Time
+	AlertHook          func(AlertEvent)
+	Logger             *slog.Logger
 }
 
 // Service orchestrates Admin OTP App management, Admission, Worker Failover, and Wallet Checks.
@@ -324,7 +324,7 @@ func (s *Service) AdmitOTP(ctx context.Context, client auth.OTPClientPrincipal, 
 	}
 
 	// Resolve approved SERVICE_PATTERN template & route pair (NEVER queries marketing opt-out per BR-OTP-009).
-	primaryRoute, primaryTpl, secRoute, _, err := s.repo.ResolveRoutePair(ctx, req.TemplateKey)
+	primaryRoute, primaryTpl, secRoute, _, err := s.repo.ResolveRoutePair(ctx, req.TemplateKey, canonicalPhone, now)
 	if err != nil {
 		return Receipt{}, false, err
 	}
@@ -411,14 +411,24 @@ func (s *Service) ProcessDispatchJob(ctx context.Context, job broker.OTPDispatch
 	if err != nil {
 		return DispatchRecord{}, err
 	}
+	if rec.Status != "QUEUED" {
+		return rec, nil
+	}
+	claimed, err := s.repo.ClaimDispatch(ctx, rec.DispatchID)
+	if err != nil {
+		return DispatchRecord{}, err
+	}
+	if !claimed {
+		return s.repo.GetDispatch(ctx, rec.DispatchID, rec.ClientAppID)
+	}
 	defer func() { _ = s.store.DeleteSealedOTP(context.Background(), rec.DispatchID) }()
 
 	if !rec.ExpiresAt.After(start) {
 		return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "EXPIRED", nil, nil, false, false, 0, s.cfg.NowFn().UTC())
 	}
 
-	primaryRoute, primaryTpl, secRoute, secTpl, err := s.repo.ResolveRoutePair(ctx, rec.TemplateKey)
-	if err != nil {
+	primaryRoute, primaryTpl, secRoute, secTpl, err := s.repo.ResolveRoutePair(ctx, rec.TemplateKey, rec.PhoneE164, start)
+	if err != nil || primaryRoute.ProviderID != rec.PrimaryProviderID || primaryTpl.TemplateID != rec.TemplateID || (secRoute != nil && (rec.SecondaryProviderID == nil || *rec.SecondaryProviderID != secRoute.ProviderID)) {
 		return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "FAILED", nil, nil, false, false, int(s.cfg.NowFn().UTC().Sub(start).Milliseconds()), s.cfg.NowFn().UTC())
 	}
 
@@ -432,9 +442,12 @@ func (s *Service) ProcessDispatchJob(ctx context.Context, job broker.OTPDispatch
 	}
 
 	// Execute Primary Attempt (#1)
-	res1, norm1, skipPrimary := s.executeRouteAttempt(ctx, rec, 1, primaryRoute, primaryTpl, tokens)
+	res1, norm1, skipPrimary, persistErr := s.executeRouteAttempt(ctx, rec, 1, primaryRoute, primaryTpl, tokens)
+	if persistErr != nil {
+		return s.persistenceFailure(ctx, rec, persistErr, false, false, start)
+	}
 	if res1.Accepted {
-		fp := primaryRoute.ProviderCode
+		fp := primaryRoute
 		pm := res1.ProviderMessageID
 		return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "ACCEPTED_BY_PROVIDER", &fp, &pm, false, false, elapsedMs(start, s.cfg.NowFn()), s.cfg.NowFn().UTC())
 	}
@@ -479,7 +492,7 @@ func (s *Service) ProcessDispatchJob(ctx context.Context, job broker.OTPDispatch
 			lr, lErr := primaryRoute.ProviderAdapter.LookupByLocalID(lookupCtx, primaryRoute.CredentialsRef, localID)
 			cancel()
 			if lErr == nil && lr.Conclusive && lr.ProviderMessageID != "" {
-				fp := primaryRoute.ProviderCode
+				fp := primaryRoute
 				pm := lr.ProviderMessageID
 				return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "ACCEPTED_BY_PROVIDER", &fp, &pm, false, true, elapsedMs(start, s.cfg.NowFn()), s.cfg.NowFn().UTC())
 			}
@@ -505,14 +518,32 @@ func (s *Service) ProcessDispatchJob(ctx context.Context, job broker.OTPDispatch
 	}
 
 	// Execute Secondary Attempt (#2)
-	res2, _, skipSec := s.executeRouteAttempt(ctx, rec, 2, *secRoute, *secTpl, tokens)
+	res2, _, skipSec, persistErr := s.executeRouteAttempt(ctx, rec, 2, *secRoute, *secTpl, tokens)
+	if persistErr != nil {
+		return s.persistenceFailure(ctx, rec, persistErr, true, ambiguousRisk, start)
+	}
 	if !skipSec && res2.Accepted {
-		fp := secRoute.ProviderCode
+		fp := *secRoute
 		pm := res2.ProviderMessageID
 		return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "ACCEPTED_BY_PROVIDER", &fp, &pm, true, ambiguousRisk, elapsedMs(start, s.cfg.NowFn()), s.cfg.NowFn().UTC())
 	}
 	return s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, "FAILED", nil, nil, true, ambiguousRisk, elapsedMs(start, s.cfg.NowFn()), s.cfg.NowFn().UTC())
 }
+
+var errAttemptOutcome = errors.New("provider outcome not persisted")
+
+func (s *Service) persistenceFailure(ctx context.Context, rec DispatchRecord, cause error, secondary, risk bool, start time.Time) (DispatchRecord, error) {
+	status := "FAILED"
+	if errors.Is(cause, errAttemptOutcome) || risk {
+		status = "AMBIGUOUS_PENDING_DLR"
+		risk = true
+	}
+	now := s.cfg.NowFn().UTC()
+	updated, err := s.repo.UpdateDispatchOutcome(ctx, rec.DispatchID, status, nil, nil, secondary, risk, elapsedMs(start, now), now)
+	return updated, errors.Join(cause, err)
+}
+
+var ErrMissingTariff = errors.New("no effective tariff for rendered OTP encoding")
 
 func (s *Service) executeRouteAttempt(
 	ctx context.Context,
@@ -521,14 +552,14 @@ func (s *Service) executeRouteAttempt(
 	route ProviderRoute,
 	tpl Template,
 	tokens map[string]string,
-) (ports.PatternOTPResult, ports.NormalizedProviderError, bool) {
+) (ports.PatternOTPResult, ports.NormalizedProviderError, bool, error) {
 	if route.LineType != ports.LineTypeServicePattern || tpl.LineType != ports.LineTypeServicePattern {
 		return ports.PatternOTPResult{}, ports.NormalizedProviderError{
 			Class:                 ports.ProviderErrInvalidRecipient,
 			ConfirmedNotEnqueued:  true,
 			DeterministicRejected: true,
 			Message:               "promotional line blocked on OTP route",
-		}, false
+		}, false, nil
 	}
 
 	allowed, _, _ := s.breaker.Allow(route.LineID, route.AccountGroupID)
@@ -537,7 +568,7 @@ func (s *Service) executeRouteAttempt(
 			Class:                ports.ProviderErrProviderUnavailable,
 			ConfirmedNotEnqueued: true,
 			Message:              "circuit breaker open",
-		}, true
+		}, true, nil
 	}
 
 	rendered, err := RenderTemplateInMemory(tpl.TemplateBody, tpl.ParameterSchema, tokens)
@@ -547,7 +578,7 @@ func (s *Service) executeRouteAttempt(
 			ConfirmedNotEnqueued:  true,
 			DeterministicRejected: true,
 			Message:               err.Error(),
-		}, false
+		}, false, nil
 	}
 
 	analysis := smsparts.Analyze(rendered)
@@ -555,9 +586,22 @@ func (s *Service) executeRouteAttempt(
 	if parts <= 0 {
 		parts = 1
 	}
+	tariffID := route.TariffIDGSM7
 	unitTariff := route.UnitTariffGSM7IRR
 	if analysis.Encoding == smsparts.EncodingUCS2 {
+		tariffID = route.TariffIDUCS2
 		unitTariff = route.UnitTariffUCS2IRR
+	}
+	fail := func(stage string, err error) (ports.PatternOTPResult, ports.NormalizedProviderError, bool, error) {
+		log := s.cfg.Logger
+		if log == nil {
+			log = slog.Default()
+		}
+		log.Error("OTP persistence failed", "stage", stage, "dispatch_id", rec.DispatchID, "provider", string(route.ProviderCode), "masked_phone", maskWirePhone(rec.PhoneE164), "encoding", analysis.Encoding, "error_type", fmt.Sprintf("%T", err))
+		return ports.PatternOTPResult{}, ports.NormalizedProviderError{}, false, fmt.Errorf("%s: %w", stage, err)
+	}
+	if tariffID == "" {
+		return fail("missing effective tariff", ErrMissingTariff)
 	}
 	estCost := int64(parts) * unitTariff
 
@@ -565,7 +609,7 @@ func (s *Service) executeRouteAttempt(
 	localID := fmt.Sprintf("%s-%d", rec.DispatchID, attemptNo)
 	startedAt := s.cfg.NowFn().UTC()
 
-	_ = s.repo.InsertAttempt(ctx, AttemptRecord{
+	att := AttemptRecord{
 		AttemptID:         attemptID,
 		DispatchID:        rec.DispatchID,
 		DispatchCreatedAt: rec.CreatedAt,
@@ -575,13 +619,13 @@ func (s *Service) executeRouteAttempt(
 		LineID:            route.LineID,
 		LineType:          route.LineType,
 		OTPTemplateID:     tpl.TemplateID,
-		TariffID:          route.TariffID,
+		TariffID:          tariffID,
 		LocalID:           localID,
 		Outcome:           "IN_FLIGHT",
 		DeliveryStatus:    "DISPATCHING",
 		AttemptStartedAt:  startedAt,
-	})
-	_ = s.repo.InsertCostEstimate(ctx, CostLedgerEstimateRecord{
+	}
+	entry := CostLedgerEstimateRecord{
 		CreatedAt:           startedAt,
 		LedgerEntryID:       newUUIDv7String(),
 		DedupKey:            sha256Bytes("BILLING", attemptID, "ESTIMATE"),
@@ -590,14 +634,16 @@ func (s *Service) executeRouteAttempt(
 		AttemptID:           attemptID,
 		ProviderID:          route.ProviderID,
 		LineID:              route.LineID,
-		TariffID:            route.TariffID,
+		TariffID:            tariffID,
 		Encoding:            analysis.Encoding,
 		PartCount:           parts,
 		UnitTariffIRR:       unitTariff,
 		EstimatedCostIRR:    estCost,
 		DeliveryStatus:      "DISPATCHING",
-	})
-
+	}
+	if err := s.repo.InsertAttemptWithEstimate(ctx, att, entry); err != nil {
+		return fail("attempt and ledger", err)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, s.cfg.ProviderIOTimeout)
 	defer cancel()
 
@@ -618,18 +664,24 @@ func (s *Service) executeRouteAttempt(
 	if callErr == nil && res.Accepted {
 		s.breaker.RecordSuccess(route.LineID, route.AccountGroupID)
 		pm := res.ProviderMessageID
-		_ = s.repo.UpdateAttemptOutcome(ctx, attemptID, "ACCEPTED", "ACCEPTED_BY_PROVIDER", &pm, nil, false, &now)
-		return res, ports.NormalizedProviderError{}, false
+		if err := s.repo.UpdateAttemptOutcome(ctx, attemptID, "ACCEPTED", "ACCEPTED_BY_PROVIDER", &pm, nil, false, &now); err != nil {
+			return fail("attempt outcome", errors.Join(errAttemptOutcome, err))
+		}
+		return res, ports.NormalizedProviderError{}, false, nil
 	}
 
 	norm := route.ProviderAdapter.NormalizeError(callErr)
 	failCode := string(norm.Class)
 	if norm.Ambiguous {
-		_ = s.repo.UpdateAttemptOutcome(ctx, attemptID, "AMBIGUOUS", "DISPATCHING", nil, &failCode, true, nil)
-		return ports.PatternOTPResult{LocalID: localID, Ambiguous: true}, norm, false
+		if err := s.repo.UpdateAttemptOutcome(ctx, attemptID, "AMBIGUOUS", "DISPATCHING", nil, &failCode, true, nil); err != nil {
+			return fail("attempt outcome", errors.Join(errAttemptOutcome, err))
+		}
+		return ports.PatternOTPResult{LocalID: localID, Ambiguous: true}, norm, false, nil
 	}
-	_ = s.repo.UpdateAttemptOutcome(ctx, attemptID, "NOT_ACCEPTED", "FAILED_PROVIDER", nil, &failCode, false, nil)
-	return ports.PatternOTPResult{LocalID: localID}, norm, false
+	if err := s.repo.UpdateAttemptOutcome(ctx, attemptID, "NOT_ACCEPTED", "FAILED_PROVIDER", nil, &failCode, false, nil); err != nil {
+		return fail("attempt outcome", errors.Join(errAttemptOutcome, err))
+	}
+	return ports.PatternOTPResult{LocalID: localID}, norm, false, nil
 }
 
 // CheckWalletBalances polls GetAccountBalance across active routes and emits low-balance alerts.

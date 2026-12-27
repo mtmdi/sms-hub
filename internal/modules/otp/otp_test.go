@@ -64,11 +64,11 @@ func newHarness(t *testing.T, primary, secondary ports.SmsProviderPort, primaryA
 		AccountGroupID:         primaryAcctGroup,
 		CredentialsRef:         "cred-1",
 		LowBalanceThresholdIRR: 100000,
-		TariffID:               "tariff-1",
-		UnitTariffGSM7IRR:      1500,
-		UnitTariffUCS2IRR:      3500,
-		SupportsLocalIDLookup:  primary.SupportsLocalIDLookup(),
-		ProviderAdapter:        primary,
+		TariffIDGSM7:           "gsm-1", TariffIDUCS2: "ucs-1",
+		UnitTariffGSM7IRR:     1500,
+		UnitTariffUCS2IRR:     3500,
+		SupportsLocalIDLookup: primary.SupportsLocalIDLookup(),
+		ProviderAdapter:       primary,
 	})
 	_, _ = h.repo.CreateTemplate(context.Background(), Template{
 		TemplateID:        "tpl-1",
@@ -95,11 +95,11 @@ func newHarness(t *testing.T, primary, secondary ports.SmsProviderPort, primaryA
 			AccountGroupID:         secondaryAcctGroup,
 			CredentialsRef:         "cred-2",
 			LowBalanceThresholdIRR: 100000,
-			TariffID:               "tariff-2",
-			UnitTariffGSM7IRR:      1600,
-			UnitTariffUCS2IRR:      3600,
-			SupportsLocalIDLookup:  secondary.SupportsLocalIDLookup(),
-			ProviderAdapter:        secondary,
+			TariffIDGSM7:           "gsm-2", TariffIDUCS2: "ucs-2",
+			UnitTariffGSM7IRR:     1600,
+			UnitTariffUCS2IRR:     3600,
+			SupportsLocalIDLookup: secondary.SupportsLocalIDLookup(),
+			ProviderAdapter:       secondary,
 		})
 		_, _ = h.repo.CreateTemplate(context.Background(), Template{
 			TemplateID:        "tpl-2",
