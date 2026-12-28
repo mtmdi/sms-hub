@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/mtmdi/sms-hub/internal/platform/cache"
 	"github.com/mtmdi/sms-hub/internal/platform/config"
 	"github.com/mtmdi/sms-hub/internal/platform/db"
 	"github.com/mtmdi/sms-hub/internal/platform/db/sqlcgen"
@@ -42,6 +43,8 @@ func main() {
 		log.Error("invalid REDIS_EDGE_URL", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
+	redisOpts.ContextTimeoutEnabled = true
+	redisOpts.MaxRetries = -1
 	edgeRedis := redis.NewClient(redisOpts)
 	defer func() { _ = edgeRedis.Close() }()
 
@@ -86,17 +89,9 @@ func main() {
 		})
 	})
 
-	// Phase 1B placeholder reading strictly from PII-free public.v_edge_short_links.
-	// Full bot filtering, HTTP 302 redirect, and analytics.click async publish land in Phase 5.
-	router.Get("/{short_code}", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteProblem(w, r, httpx.ProblemDetails{
-			Title:     "Not Found",
-			Status:    http.StatusNotFound,
-			Detail:    "short-link redirector scaffold active; Phase 5 implements live 302 attribution",
-			ErrorCode: "ERR-LNK-001",
-			TraceID:   r.Header.Get("X-Request-Id"),
-		})
-	})
+	edge := cache.EdgeHandler(ctx, edgeRedis, queries, cfg.RabbitMQCoreURL)
+	router.Handle("/{short_code}", edge)
+	router.NotFound(edge.ServeHTTP)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

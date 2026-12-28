@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-analytics test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -103,6 +103,11 @@ test-domain:
 
 test-crm:
 	"$(GO)" test -race -count=1 ./internal/modules/crm/...
+
+test-analytics:
+	@deps=$$("$(GO)" list -f '{{join .Deps "\n"}}' ./cmd/redirector) || exit 1; \
+	if printf '%s\n' "$$deps" | grep -E '/internal/modules/(crm|otp|campaigns|auth|analytics)(/|$$)'; then echo "Forbidden edge dependency"; exit 1; fi
+	"$(GO)" test -race -count=1 ./internal/modules/redirector/... ./internal/modules/analytics/... ./internal/adapters/analytics/... ./internal/platform/cache/...
 
 test-campaigns:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
