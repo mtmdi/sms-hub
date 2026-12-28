@@ -93,6 +93,12 @@ jobs:
       - name: Enforce Phase 5B edge isolation and analytics race tests
         run: make test-analytics
 
+      - name: Install local OCR test dependencies
+        run: python -m pip install './services/ocr-worker[dev]'
+
+      - name: Enforce Phase 6 OCR race, isolation and synthetic image tests
+        run: make test-ocr
+
       - name: Install web dependencies
         run: npm --prefix web ci
 
@@ -172,3 +178,11 @@ jobs:
         env:
           SMSHUB_DISPOSABLE_PG_URL: postgres://smshub_ac_app:disposable_app_pw@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
         run: make test-ac-cmp-016
+
+      - name: Verify staging and three merge policies on disposable PostgreSQL
+        env:
+          ADMIN_DSN: postgres://postgres:disposable_ci_password@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
+          SMSHUB_DISPOSABLE_PG_URL: postgres://smshub_ac_app:disposable_app_pw@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -v app_role=smshub_ac_app "$ADMIN_DSN" < db/seeds/02_ocr_lookup_dictionaries.sql
+          go test -race -count=1 -v -run '^TestDisposableOCR$' ./internal/modules/ocr
