@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -103,6 +103,11 @@ test-domain:
 
 test-crm:
 	"$(GO)" test -race -count=1 ./internal/modules/crm/...
+
+test-campaigns:
+	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
+	command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }; \
+	"$(GO)" test -race -count=1 -v ./internal/modules/campaigns/...
 
 test-otp:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
