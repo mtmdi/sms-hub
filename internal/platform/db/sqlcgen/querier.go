@@ -6,9 +6,42 @@ package sqlcgen
 
 import (
 	"context"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
+	CRMActiveTag(ctx context.Context, slug string) (string, error)
+	CRMApplyConsent(ctx context.Context, arg CRMApplyConsentParams) error
+	CRMArchiveSegment(ctx context.Context, arg CRMArchiveSegmentParams) (int64, error)
+	CRMArchiveTag(ctx context.Context, tagID string) (int64, error)
+	CRMAttach(ctx context.Context, arg CRMAttachParams) error
+	CRMAttribute(ctx context.Context, attributeKey string) (json.RawMessage, error)
+	CRMAttributeUsed(ctx context.Context, keyName string) (pgtype.Bool, error)
+	CRMAttributes(ctx context.Context, arg CRMAttributesParams) ([]json.RawMessage, error)
+	CRMAudit(ctx context.Context, arg CRMAuditParams) error
+	CRMConsent(ctx context.Context, arg CRMConsentParams) (int64, error)
+	CRMContact(ctx context.Context, contactID string) (json.RawMessage, error)
+	CRMContactByPhone(ctx context.Context, phone string) (string, error)
+	CRMContacts(ctx context.Context, arg CRMContactsParams) ([]json.RawMessage, error)
+	CRMCreateAttribute(ctx context.Context, arg CRMCreateAttributeParams) (json.RawMessage, error)
+	CRMCreateContact(ctx context.Context, arg CRMCreateContactParams) (json.RawMessage, error)
+	CRMCreateSegment(ctx context.Context, arg CRMCreateSegmentParams) (json.RawMessage, error)
+	CRMDetach(ctx context.Context, arg CRMDetachParams) error
+	CRMGeoValid(ctx context.Context, arg CRMGeoValidParams) (bool, error)
+	CRMLockContact(ctx context.Context, contactID string) (json.RawMessage, error)
+	CRMLockSegment(ctx context.Context, segmentID string) (json.RawMessage, error)
+	CRMMarker(ctx context.Context, operationKey []byte) (json.RawMessage, error)
+	CRMReceipt(ctx context.Context, arg CRMReceiptParams) (json.RawMessage, error)
+	CRMRegistry(ctx context.Context) ([]CustomAttributeDefinition, error)
+	CRMReserve(ctx context.Context, lockKey int64) (bool, error)
+	CRMSegment(ctx context.Context, segmentID string) (json.RawMessage, error)
+	CRMSegments(ctx context.Context, arg CRMSegmentsParams) ([]json.RawMessage, error)
+	CRMTag(ctx context.Context, arg CRMTagParams) (string, error)
+	CRMUpdateAttribute(ctx context.Context, arg CRMUpdateAttributeParams) (json.RawMessage, error)
+	CRMUpdateContact(ctx context.Context, arg CRMUpdateContactParams) (json.RawMessage, error)
+	CRMUpdateSegment(ctx context.Context, arg CRMUpdateSegmentParams) (json.RawMessage, error)
 	// Database connectivity health check query.
 	CheckDatabaseHealth(ctx context.Context) (int32, error)
 	// Organizational OTP gateway, client app, template, dispatch, and billing queries.
