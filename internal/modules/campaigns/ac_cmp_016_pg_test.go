@@ -405,6 +405,14 @@ func TestACCMP016ConcurrentFrequencyCapSerialization(t *testing.T) {
 
 	t.Run("ConcurrentTwoCampaignMockWorkerRounds", func(t *testing.T) {
 		const rounds = 10
+		mockAdapter := mock.New(ports.ProviderAsanak, false, 100_000_000)
+		adapters := map[ports.ProviderCode]ports.SmsProviderPort{ports.ProviderAsanak: mockAdapter}
+		svc := NewService(ServiceConfig{
+			AEADSecret: fx.aeadSecret,
+			NowFn:      func() time.Time { return time.Now().UTC() },
+		}, repo, adapters)
+		worker := NewBulkWorker(BulkWorkerConfig{BatchSize: 10, DefaultTPS: 10000}, svc, repo, adapters, &InMemoryCoreQueue{}, nil)
+
 		for round := 0; round < rounds; round++ {
 			phone := fmt.Sprintf("+98912001%04d", round)
 			contactID := fx.seedContact(t, ctx, phone)
@@ -415,14 +423,7 @@ func TestACCMP016ConcurrentFrequencyCapSerialization(t *testing.T) {
 			fx.seedRecipient(t, ctx, "", cmpA.CampaignID, contactID, phone, "PENDING")
 			fx.seedRecipient(t, ctx, "", cmpB.CampaignID, contactID, phone, "PENDING")
 
-			mockAdapter := mock.New(ports.ProviderAsanak, false, 100_000_000)
-			adapters := map[ports.ProviderCode]ports.SmsProviderPort{ports.ProviderAsanak: mockAdapter}
-			svc := NewService(ServiceConfig{
-				AEADSecret: fx.aeadSecret,
-				NowFn:      func() time.Time { return time.Now().UTC() },
-			}, repo, adapters)
-			worker := NewBulkWorker(BulkWorkerConfig{BatchSize: 10, DefaultTPS: 10000}, svc, repo, adapters, &InMemoryCoreQueue{}, nil)
-
+			prevCalls := len(mockAdapter.Calls())
 			start := make(chan struct{})
 			errs := make([]error, 2)
 			sent := make([]int, 2)
@@ -447,8 +448,9 @@ func TestACCMP016ConcurrentFrequencyCapSerialization(t *testing.T) {
 			if sent[0]+sent[1] != 1 {
 				t.Fatalf("round %d expected combined mock sends=1, got A=%d B=%d", round, sent[0], sent[1])
 			}
-			if len(mockAdapter.Calls()) != 1 {
-				t.Fatalf("round %d expected exactly 1 mock SendBulk call, got %d", round, len(mockAdapter.Calls()))
+			newCalls := len(mockAdapter.Calls()) - prevCalls
+			if newCalls != 1 {
+				t.Fatalf("round %d expected exactly 1 mock SendBulk call, got %d", round, newCalls)
 			}
 
 			attempts, estimates, accepted, suppressed := countContactStats(t, ctx, pool, contactID, cmpA.CampaignID, cmpB.CampaignID)
@@ -461,6 +463,9 @@ func TestACCMP016ConcurrentFrequencyCapSerialization(t *testing.T) {
 			if accepted != 1 || suppressed != 1 {
 				t.Fatalf("round %d expected 1 accepted & 1 suppressed recipient, got accepted=%d suppressed=%d", round, accepted, suppressed)
 			}
+		}
+		if got := len(mockAdapter.Calls()); got != rounds {
+			t.Fatalf("expected exactly %d total mock SendBulk calls across %d rounds, got %d", rounds, rounds, got)
 		}
 	})
 
