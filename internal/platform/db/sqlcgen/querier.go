@@ -12,6 +12,10 @@ import (
 )
 
 type Querier interface {
+	ActivateShortLinksForCampaignRevision(ctx context.Context, arg ActivateShortLinksForCampaignRevisionParams) error
+	AdvanceCampaignAttemptPollSchedule(ctx context.Context, arg AdvanceCampaignAttemptPollScheduleParams) error
+	AggregateCostReport(ctx context.Context, arg AggregateCostReportParams) (AggregateCostReportRow, error)
+	ApproveAndLaunchCampaign(ctx context.Context, arg ApproveAndLaunchCampaignParams) (Campaign, error)
 	CRMActiveTag(ctx context.Context, slug string) (string, error)
 	CRMApplyConsent(ctx context.Context, arg CRMApplyConsentParams) error
 	CRMArchiveSegment(ctx context.Context, arg CRMArchiveSegmentParams) (int64, error)
@@ -42,44 +46,94 @@ type Querier interface {
 	CRMUpdateAttribute(ctx context.Context, arg CRMUpdateAttributeParams) (json.RawMessage, error)
 	CRMUpdateContact(ctx context.Context, arg CRMUpdateContactParams) (json.RawMessage, error)
 	CRMUpdateSegment(ctx context.Context, arg CRMUpdateSegmentParams) (json.RawMessage, error)
+	CancelCampaign(ctx context.Context, arg CancelCampaignParams) (Campaign, error)
+	CancelPendingCampaignRecipients(ctx context.Context, arg CancelPendingCampaignRecipientsParams) error
+	CancelStaleCampaignRecipients(ctx context.Context, arg CancelStaleCampaignRecipientsParams) error
 	// Database connectivity health check query.
 	CheckDatabaseHealth(ctx context.Context) (int32, error)
+	ClaimCampaignForPrepareSnapshot(ctx context.Context, arg ClaimCampaignForPrepareSnapshotParams) (Campaign, error)
+	ClaimCampaignRecipientsBatch(ctx context.Context, arg ClaimCampaignRecipientsBatchParams) ([]ClaimCampaignRecipientsBatchRow, error)
+	ClaimMessageOutboxBatch(ctx context.Context, arg ClaimMessageOutboxBatchParams) ([]ClaimMessageOutboxBatchRow, error)
+	CloseOpenTariffWindow(ctx context.Context, arg CloseOpenTariffWindowParams) error
+	CompleteCampaign(ctx context.Context, arg CompleteCampaignParams) (Campaign, error)
+	CountContactPromotionalFrequencyInWindow(ctx context.Context, arg CountContactPromotionalFrequencyInWindowParams) (int64, error)
+	// Phase 5A Campaign lifecycle, snapshot materialization, short links, bulk dispatch,
+	// dual DLR reconciliation, and immutable cost ledger queries (SPEC-02, SPEC-04B, INV-001, INV-003).
+	CreateCampaign(ctx context.Context, arg CreateCampaignParams) (Campaign, error)
 	// Organizational OTP gateway, client app, template, dispatch, and billing queries.
 	// Plaintext OTP codes and rendered OTP bodies are NEVER persisted (SPEC-04C, BR-OTP-010).
 	CreateOTPClientApp(ctx context.Context, arg CreateOTPClientAppParams) (CreateOTPClientAppRow, error)
 	CreateOTPTemplate(ctx context.Context, arg CreateOTPTemplateParams) (OtpTemplate, error)
+	FinalizeCampaignSnapshot(ctx context.Context, arg FinalizeCampaignSnapshotParams) (Campaign, error)
 	GetActiveOTPTemplateByKeyAndProvider(ctx context.Context, arg GetActiveOTPTemplateByKeyAndProviderParams) (OtpTemplate, error)
 	GetAdminUserByID(ctx context.Context, adminUserID string) (AdminUser, error)
 	// Auth and append-only audit log queries matching SPEC-02 and SPEC-04C.
 	GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (AdminUser, error)
+	GetAttemptLedgerNetIRR(ctx context.Context, attemptID string) (int64, error)
+	GetCampaignAttemptForDLRByLocalID(ctx context.Context, arg GetCampaignAttemptForDLRByLocalIDParams) (GetCampaignAttemptForDLRByLocalIDRow, error)
+	GetCampaignAttemptForDLRByVendorID(ctx context.Context, arg GetCampaignAttemptForDLRByVendorIDParams) (GetCampaignAttemptForDLRByVendorIDRow, error)
+	GetCampaignAuditByOperationKey(ctx context.Context, operationKey []byte) (GetCampaignAuditByOperationKeyRow, error)
+	GetCampaignByID(ctx context.Context, campaignID string) (Campaign, error)
+	GetCampaignByIDForUpdate(ctx context.Context, campaignID string) (Campaign, error)
+	GetCampaignCommittedCostIRR(ctx context.Context, campaignID pgtype.UUID) (int64, error)
+	GetDefaultPromotionalProviderAndLine(ctx context.Context) (GetDefaultPromotionalProviderAndLineRow, error)
 	// Edge DMZ short-link resolution query.
 	// Reads STRICTLY from public.v_edge_short_links via smshub_*_edge_ro (zero PII).
 	GetEdgeShortLinkByCode(ctx context.Context, shortCode string) (VEdgeShortLink, error)
 	GetEffectiveProviderTariff(ctx context.Context, arg GetEffectiveProviderTariffParams) (ProviderTariff, error)
+	GetExistingCampaignDLREventByDedup(ctx context.Context, dedupKey []byte) (GetExistingCampaignDLREventByDedupRow, error)
 	GetOTPClientAppByAPIKeyHash(ctx context.Context, arg GetOTPClientAppByAPIKeyHashParams) (GetOTPClientAppByAPIKeyHashRow, error)
 	GetOTPClientAppByID(ctx context.Context, clientAppID string) (GetOTPClientAppByIDRow, error)
 	GetOTPDispatchByIDAndApp(ctx context.Context, arg GetOTPDispatchByIDAndAppParams) (GetOTPDispatchByIDAndAppRow, error)
 	GetOTPDispatchKeyByIdempotency(ctx context.Context, arg GetOTPDispatchKeyByIdempotencyParams) (OtpDispatchKey, error)
+	GetSMSProviderByCodeAndKey(ctx context.Context, arg GetSMSProviderByCodeAndKeyParams) (SmsProvider, error)
 	// SMS provider, sender line, and effective-dated tariff queries.
 	GetSMSProviderByID(ctx context.Context, providerID string) (SmsProvider, error)
 	GetSenderLineByID(ctx context.Context, lineID string) (SmsSenderLine, error)
+	GetShortLinkByRecipient(ctx context.Context, campaignRecipientID pgtype.UUID) (GetShortLinkByRecipientRow, error)
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) (InsertAuditLogRow, error)
+	InsertCampaignCostLedgerEntry(ctx context.Context, arg InsertCampaignCostLedgerEntryParams) error
+	InsertCampaignDispatchAttempt(ctx context.Context, arg InsertCampaignDispatchAttemptParams) (string, error)
+	InsertEventDedupKey(ctx context.Context, arg InsertEventDedupKeyParams) (int64, error)
+	InsertMessageOutboxEvent(ctx context.Context, arg InsertMessageOutboxEventParams) error
 	InsertOTPDispatch(ctx context.Context, arg InsertOTPDispatchParams) (InsertOTPDispatchRow, error)
 	InsertOTPDispatchKey(ctx context.Context, arg InsertOTPDispatchKeyParams) (InsertOTPDispatchKeyRow, error)
 	InsertOTPDispatchOutbox(ctx context.Context, arg InsertOTPDispatchOutboxParams) (InsertOTPDispatchOutboxRow, error)
+	InsertProviderTariff(ctx context.Context, arg InsertProviderTariffParams) (ProviderTariff, error)
 	InsertSMSCostLedgerEstimate(ctx context.Context, arg InsertSMSCostLedgerEstimateParams) (InsertSMSCostLedgerEstimateRow, error)
+	InsertSMSDLREvent(ctx context.Context, arg InsertSMSDLREventParams) (InsertSMSDLREventRow, error)
 	InsertSMSDispatchAttempt(ctx context.Context, arg InsertSMSDispatchAttemptParams) (InsertSMSDispatchAttemptRow, error)
+	IsFirstPartyTrackingDomainActive(ctx context.Context, host string) (bool, error)
 	ListActiveIranCitiesByProvince(ctx context.Context, provinceID int16) ([]IranCity, error)
 	// Reference Iranian geo lookup queries.
 	ListActiveIranProvinces(ctx context.Context) ([]IranProvince, error)
 	ListActiveSMSProvidersByLineType(ctx context.Context, accountLineType SmsLineType) ([]SmsProvider, error)
 	ListActiveSenderLinesByProvider(ctx context.Context, providerID string) ([]SmsSenderLine, error)
+	ListAllSenderLinesByProvider(ctx context.Context, providerID string) ([]ListAllSenderLinesByProviderRow, error)
+	ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]Campaign, error)
+	ListDueCampaignAttemptsForDLRPoll(ctx context.Context, arg ListDueCampaignAttemptsForDLRPollParams) ([]ListDueCampaignAttemptsForDLRPollRow, error)
+	ListDueScheduledCampaigns(ctx context.Context, arg ListDueScheduledCampaignsParams) ([]Campaign, error)
 	ListOTPClientApps(ctx context.Context, arg ListOTPClientAppsParams) ([]ListOTPClientAppsRow, error)
 	ListOTPTemplates(ctx context.Context, limitCount int32) ([]OtpTemplate, error)
+	ListRunningCampaigns(ctx context.Context, limitCount int32) ([]Campaign, error)
+	ListSMSProvidersFiltered(ctx context.Context, arg ListSMSProvidersFilteredParams) ([]ListSMSProvidersFilteredRow, error)
+	MarkCampaignFailed(ctx context.Context, arg MarkCampaignFailedParams) (Campaign, error)
+	MarkContactTelecomBlacklistedFromDLR(ctx context.Context, arg MarkContactTelecomBlacklistedFromDLRParams) error
+	MarkMessageOutboxPublished(ctx context.Context, arg MarkMessageOutboxPublishedParams) error
+	NextCampaignAttemptNumber(ctx context.Context, campaignRecipientID pgtype.UUID) (int32, error)
+	PauseCampaign(ctx context.Context, arg PauseCampaignParams) (Campaign, error)
+	PublishEdgeShortLinksForCampaignRevision(ctx context.Context, arg PublishEdgeShortLinksForCampaignRevisionParams) error
+	ResumeCampaign(ctx context.Context, arg ResumeCampaignParams) (Campaign, error)
+	RevokeStaleShortLinksForCampaign(ctx context.Context, arg RevokeStaleShortLinksForCampaignParams) error
+	UpdateCampaignAttemptOutcome(ctx context.Context, arg UpdateCampaignAttemptOutcomeParams) error
+	UpdateCampaignRecipientAfterDispatch(ctx context.Context, arg UpdateCampaignRecipientAfterDispatchParams) error
+	UpdateCampaignWithVersion(ctx context.Context, arg UpdateCampaignWithVersionParams) (Campaign, error)
 	UpdateOTPClientAppWithETag(ctx context.Context, arg UpdateOTPClientAppWithETagParams) (UpdateOTPClientAppWithETagRow, error)
 	UpdateOTPDispatchOutcome(ctx context.Context, arg UpdateOTPDispatchOutcomeParams) (UpdateOTPDispatchOutcomeRow, error)
 	UpdateProviderWalletBalance(ctx context.Context, arg UpdateProviderWalletBalanceParams) (UpdateProviderWalletBalanceRow, error)
 	UpdateSMSDispatchAttemptOutcome(ctx context.Context, arg UpdateSMSDispatchAttemptOutcomeParams) (UpdateSMSDispatchAttemptOutcomeRow, error)
+	UpsertCampaignRecipientSnapshot(ctx context.Context, arg UpsertCampaignRecipientSnapshotParams) (string, error)
+	UpsertShortLink(ctx context.Context, arg UpsertShortLinkParams) error
 }
 
 var _ Querier = (*Queries)(nil)

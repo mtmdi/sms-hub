@@ -15,6 +15,9 @@ var (
 	// ErrPromotionalLineForbiddenForOTP enforces INV-001 OTP-vs-Bulk line bulkhead.
 	ErrPromotionalLineForbiddenForOTP = errors.New("promotional sender line is forbidden for OTP dispatch")
 
+	// ErrServiceLineForbiddenForBulk enforces INV-001 Bulk-vs-OTP line bulkhead.
+	ErrServiceLineForbiddenForBulk = errors.New("service_pattern sender line is forbidden for bulk campaign dispatch")
+
 	// ErrLocalIDNotFound indicates a deterministic provider confirmation that local_id was never enqueued.
 	ErrLocalIDNotFound = errors.New("local_id deterministically not found at provider")
 )
@@ -82,10 +85,11 @@ type BulkDispatchRequest struct {
 
 // BulkDispatchResult records per-item provider acceptance metadata.
 type BulkDispatchResult struct {
-	LocalID           string `json:"local_id"`
-	ProviderMessageID string `json:"provider_message_id,omitempty"`
-	Accepted          bool   `json:"accepted"`
-	Ambiguous         bool   `json:"ambiguous"`
+	LocalID           string                   `json:"local_id"`
+	ProviderMessageID string                   `json:"provider_message_id,omitempty"`
+	Accepted          bool                     `json:"accepted"`
+	Ambiguous         bool                     `json:"ambiguous"`
+	Error             *NormalizedProviderError `json:"error,omitempty"`
 }
 
 // PatternOTPRequest invokes an approved service-line OTP pattern/template on a provider.

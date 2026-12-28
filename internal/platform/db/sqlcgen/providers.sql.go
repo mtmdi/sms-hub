@@ -12,6 +12,134 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const aggregateCostReport = `-- name: AggregateCostReport :one
+SELECT
+    COALESCE(SUM(estimated_cost_irr) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS estimated_cost_irr,
+    COALESCE(SUM(billed_delta_irr) FILTER (WHERE entry_type = 'RECONCILIATION_ADJUSTMENT'), 0)::bigint AS reconciled_billed_cost_irr,
+    COALESCE(SUM(ABS(billed_delta_irr)) FILTER (WHERE entry_type = 'REFUND'), 0)::bigint AS refunded_cost_irr,
+    COALESCE(SUM(part_count) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS total_parts,
+    COUNT(*)::bigint AS ledger_entry_count
+FROM public.sms_cost_ledger
+WHERE created_at >= $1
+  AND created_at < $2
+  AND ($3::traffic_type IS NULL OR traffic_type = $3::traffic_type)
+  AND ($4::uuid IS NULL OR campaign_id = $4::uuid)
+  AND ($5::uuid IS NULL OR client_app_id = $5::uuid)
+  AND ($6::uuid IS NULL OR provider_id = $6::uuid)
+`
+
+type AggregateCostReportParams struct {
+	FromTs      time.Time       `json:"from_ts"`
+	ToTs        time.Time       `json:"to_ts"`
+	TrafficType NullTrafficType `json:"traffic_type"`
+	CampaignID  pgtype.UUID     `json:"campaign_id"`
+	ClientAppID pgtype.UUID     `json:"client_app_id"`
+	ProviderID  pgtype.UUID     `json:"provider_id"`
+}
+
+type AggregateCostReportRow struct {
+	EstimatedCostIrr        int64 `json:"estimated_cost_irr"`
+	ReconciledBilledCostIrr int64 `json:"reconciled_billed_cost_irr"`
+	RefundedCostIrr         int64 `json:"refunded_cost_irr"`
+	TotalParts              int64 `json:"total_parts"`
+	LedgerEntryCount        int64 `json:"ledger_entry_count"`
+}
+
+func (q *Queries) AggregateCostReport(ctx context.Context, arg AggregateCostReportParams) (AggregateCostReportRow, error) {
+	row := q.db.QueryRow(ctx, aggregateCostReport,
+		arg.FromTs,
+		arg.ToTs,
+		arg.TrafficType,
+		arg.CampaignID,
+		arg.ClientAppID,
+		arg.ProviderID,
+	)
+	var i AggregateCostReportRow
+	err := row.Scan(
+		&i.EstimatedCostIrr,
+		&i.ReconciledBilledCostIrr,
+		&i.RefundedCostIrr,
+		&i.TotalParts,
+		&i.LedgerEntryCount,
+	)
+	return i, err
+}
+
+const closeOpenTariffWindow = `-- name: CloseOpenTariffWindow :exec
+UPDATE public.provider_tariffs
+SET effective_to = $1
+WHERE provider_id = $2
+  AND encoding = $3
+  AND operator_code = $4
+  AND phone_prefix = $5
+  AND effective_to IS NULL
+  AND effective_from < $1
+`
+
+type CloseOpenTariffWindowParams struct {
+	NewEffectiveFrom pgtype.Timestamptz `json:"new_effective_from"`
+	ProviderID       string             `json:"provider_id"`
+	Encoding         SmsEncoding        `json:"encoding"`
+	OperatorCode     string             `json:"operator_code"`
+	PhonePrefix      string             `json:"phone_prefix"`
+}
+
+func (q *Queries) CloseOpenTariffWindow(ctx context.Context, arg CloseOpenTariffWindowParams) error {
+	_, err := q.db.Exec(ctx, closeOpenTariffWindow,
+		arg.NewEffectiveFrom,
+		arg.ProviderID,
+		arg.Encoding,
+		arg.OperatorCode,
+		arg.PhonePrefix,
+	)
+	return err
+}
+
+const getDefaultPromotionalProviderAndLine = `-- name: GetDefaultPromotionalProviderAndLine :one
+SELECT
+    p.provider_id,
+    p.provider_code,
+    p.account_key,
+    p.credentials_ref,
+    l.line_id,
+    l.line_number,
+    l.line_type
+FROM public.sms_providers p
+JOIN public.sms_sender_lines l ON l.provider_id = p.provider_id
+WHERE p.is_active = TRUE
+  AND p.account_line_type = 'PROMOTIONAL'
+  AND l.is_active = TRUE
+  AND l.retired_at IS NULL
+  AND l.line_type = 'PROMOTIONAL'
+ORDER BY p.created_at ASC, l.created_at ASC
+LIMIT 1
+`
+
+type GetDefaultPromotionalProviderAndLineRow struct {
+	ProviderID     string      `json:"provider_id"`
+	ProviderCode   string      `json:"provider_code"`
+	AccountKey     string      `json:"account_key"`
+	CredentialsRef string      `json:"credentials_ref"`
+	LineID         string      `json:"line_id"`
+	LineNumber     string      `json:"line_number"`
+	LineType       SmsLineType `json:"line_type"`
+}
+
+func (q *Queries) GetDefaultPromotionalProviderAndLine(ctx context.Context) (GetDefaultPromotionalProviderAndLineRow, error) {
+	row := q.db.QueryRow(ctx, getDefaultPromotionalProviderAndLine)
+	var i GetDefaultPromotionalProviderAndLineRow
+	err := row.Scan(
+		&i.ProviderID,
+		&i.ProviderCode,
+		&i.AccountKey,
+		&i.CredentialsRef,
+		&i.LineID,
+		&i.LineNumber,
+		&i.LineType,
+	)
+	return i, err
+}
+
 const getEffectiveProviderTariff = `-- name: GetEffectiveProviderTariff :one
 SELECT
     tariff_id,
@@ -58,6 +186,53 @@ func (q *Queries) GetEffectiveProviderTariff(ctx context.Context, arg GetEffecti
 		&i.EffectiveTo,
 		&i.UnitTariffIrr,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getSMSProviderByCodeAndKey = `-- name: GetSMSProviderByCodeAndKey :one
+SELECT
+    provider_id,
+    provider_code,
+    account_key,
+    account_line_type,
+    credentials_ref,
+    supports_deterministic_local_id_lookup,
+    supports_signed_webhook,
+    is_active,
+    wallet_balance_irr,
+    wallet_observed_at,
+    low_balance_threshold_irr,
+    created_at,
+    updated_at
+FROM public.sms_providers
+WHERE provider_code = $1
+  AND account_key = $2
+LIMIT 1
+`
+
+type GetSMSProviderByCodeAndKeyParams struct {
+	ProviderCode string `json:"provider_code"`
+	AccountKey   string `json:"account_key"`
+}
+
+func (q *Queries) GetSMSProviderByCodeAndKey(ctx context.Context, arg GetSMSProviderByCodeAndKeyParams) (SmsProvider, error) {
+	row := q.db.QueryRow(ctx, getSMSProviderByCodeAndKey, arg.ProviderCode, arg.AccountKey)
+	var i SmsProvider
+	err := row.Scan(
+		&i.ProviderID,
+		&i.ProviderCode,
+		&i.AccountKey,
+		&i.AccountLineType,
+		&i.CredentialsRef,
+		&i.SupportsDeterministicLocalIDLookup,
+		&i.SupportsSignedWebhook,
+		&i.IsActive,
+		&i.WalletBalanceIrr,
+		&i.WalletObservedAt,
+		&i.LowBalanceThresholdIrr,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -134,6 +309,79 @@ func (q *Queries) GetSenderLineByID(ctx context.Context, lineID string) (SmsSend
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.RetiredAt,
+	)
+	return i, err
+}
+
+const insertProviderTariff = `-- name: InsertProviderTariff :one
+INSERT INTO public.provider_tariffs (
+    tariff_id,
+    provider_id,
+    encoding,
+    operator_code,
+    phone_prefix,
+    effective_from,
+    effective_to,
+    unit_tariff_irr,
+    created_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7,
+    $8,
+    $9
+)
+RETURNING
+    tariff_id,
+    provider_id,
+    encoding,
+    operator_code,
+    phone_prefix,
+    effective_from,
+    effective_to,
+    unit_tariff_irr,
+    created_at
+`
+
+type InsertProviderTariffParams struct {
+	TariffID      string             `json:"tariff_id"`
+	ProviderID    string             `json:"provider_id"`
+	Encoding      SmsEncoding        `json:"encoding"`
+	OperatorCode  string             `json:"operator_code"`
+	PhonePrefix   string             `json:"phone_prefix"`
+	EffectiveFrom time.Time          `json:"effective_from"`
+	EffectiveTo   pgtype.Timestamptz `json:"effective_to"`
+	UnitTariffIrr int64              `json:"unit_tariff_irr"`
+	CreatedAt     time.Time          `json:"created_at"`
+}
+
+func (q *Queries) InsertProviderTariff(ctx context.Context, arg InsertProviderTariffParams) (ProviderTariff, error) {
+	row := q.db.QueryRow(ctx, insertProviderTariff,
+		arg.TariffID,
+		arg.ProviderID,
+		arg.Encoding,
+		arg.OperatorCode,
+		arg.PhonePrefix,
+		arg.EffectiveFrom,
+		arg.EffectiveTo,
+		arg.UnitTariffIrr,
+		arg.CreatedAt,
+	)
+	var i ProviderTariff
+	err := row.Scan(
+		&i.TariffID,
+		&i.ProviderID,
+		&i.Encoding,
+		&i.OperatorCode,
+		&i.PhonePrefix,
+		&i.EffectiveFrom,
+		&i.EffectiveTo,
+		&i.UnitTariffIrr,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -230,6 +478,148 @@ func (q *Queries) ListActiveSenderLinesByProvider(ctx context.Context, providerI
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllSenderLinesByProvider = `-- name: ListAllSenderLinesByProvider :many
+SELECT
+    line_id,
+    provider_id,
+    line_number,
+    line_type,
+    sender_label,
+    is_active,
+    created_at,
+    retired_at
+FROM public.sms_sender_lines
+WHERE provider_id = $1
+  AND retired_at IS NULL
+ORDER BY created_at ASC, line_id ASC
+`
+
+type ListAllSenderLinesByProviderRow struct {
+	LineID      string             `json:"line_id"`
+	ProviderID  string             `json:"provider_id"`
+	LineNumber  string             `json:"line_number"`
+	LineType    SmsLineType        `json:"line_type"`
+	SenderLabel pgtype.Text        `json:"sender_label"`
+	IsActive    bool               `json:"is_active"`
+	CreatedAt   time.Time          `json:"created_at"`
+	RetiredAt   pgtype.Timestamptz `json:"retired_at"`
+}
+
+func (q *Queries) ListAllSenderLinesByProvider(ctx context.Context, providerID string) ([]ListAllSenderLinesByProviderRow, error) {
+	rows, err := q.db.Query(ctx, listAllSenderLinesByProvider, providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllSenderLinesByProviderRow{}
+	for rows.Next() {
+		var i ListAllSenderLinesByProviderRow
+		if err := rows.Scan(
+			&i.LineID,
+			&i.ProviderID,
+			&i.LineNumber,
+			&i.LineType,
+			&i.SenderLabel,
+			&i.IsActive,
+			&i.CreatedAt,
+			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSMSProvidersFiltered = `-- name: ListSMSProvidersFiltered :many
+SELECT
+    provider_id,
+    provider_code,
+    account_key,
+    account_line_type,
+    supports_deterministic_local_id_lookup,
+    supports_signed_webhook,
+    is_active,
+    wallet_balance_irr,
+    wallet_observed_at,
+    low_balance_threshold_irr,
+    created_at,
+    updated_at
+FROM public.sms_providers
+WHERE ($1::sms_line_type IS NULL OR account_line_type = $1::sms_line_type)
+  AND ($2::boolean IS NULL OR is_active = $2::boolean)
+  AND ($3::text = '' OR (provider_code, account_key, provider_id) > ($3::text, $4::text, $5::uuid))
+ORDER BY provider_code ASC, account_key ASC, provider_id ASC
+LIMIT $6::int
+`
+
+type ListSMSProvidersFilteredParams struct {
+	AccountLineType NullSmsLineType `json:"account_line_type"`
+	IsActive        pgtype.Bool     `json:"is_active"`
+	AfterCode       string          `json:"after_code"`
+	AfterKey        string          `json:"after_key"`
+	AfterID         string          `json:"after_id"`
+	PageSize        int32           `json:"page_size"`
+}
+
+type ListSMSProvidersFilteredRow struct {
+	ProviderID                         string             `json:"provider_id"`
+	ProviderCode                       string             `json:"provider_code"`
+	AccountKey                         string             `json:"account_key"`
+	AccountLineType                    SmsLineType        `json:"account_line_type"`
+	SupportsDeterministicLocalIDLookup bool               `json:"supports_deterministic_local_id_lookup"`
+	SupportsSignedWebhook              bool               `json:"supports_signed_webhook"`
+	IsActive                           bool               `json:"is_active"`
+	WalletBalanceIrr                   pgtype.Int8        `json:"wallet_balance_irr"`
+	WalletObservedAt                   pgtype.Timestamptz `json:"wallet_observed_at"`
+	LowBalanceThresholdIrr             int64              `json:"low_balance_threshold_irr"`
+	CreatedAt                          time.Time          `json:"created_at"`
+	UpdatedAt                          time.Time          `json:"updated_at"`
+}
+
+func (q *Queries) ListSMSProvidersFiltered(ctx context.Context, arg ListSMSProvidersFilteredParams) ([]ListSMSProvidersFilteredRow, error) {
+	rows, err := q.db.Query(ctx, listSMSProvidersFiltered,
+		arg.AccountLineType,
+		arg.IsActive,
+		arg.AfterCode,
+		arg.AfterKey,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSMSProvidersFilteredRow{}
+	for rows.Next() {
+		var i ListSMSProvidersFilteredRow
+		if err := rows.Scan(
+			&i.ProviderID,
+			&i.ProviderCode,
+			&i.AccountKey,
+			&i.AccountLineType,
+			&i.SupportsDeterministicLocalIDLookup,
+			&i.SupportsSignedWebhook,
+			&i.IsActive,
+			&i.WalletBalanceIrr,
+			&i.WalletObservedAt,
+			&i.LowBalanceThresholdIrr,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

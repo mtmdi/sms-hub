@@ -87,6 +87,9 @@ jobs:
       - name: Enforce Phase 4 CRM race tests
         run: make test-crm
 
+      - name: Enforce Phase 5A campaign, costing, and DLR race tests
+        run: make test-campaigns
+
       - name: Install web dependencies
         run: npm --prefix web ci
 
