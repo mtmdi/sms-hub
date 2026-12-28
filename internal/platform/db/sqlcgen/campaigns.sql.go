@@ -606,7 +606,7 @@ WHERE a.traffic_type = 'CAMPAIGN'
   AND r.contact_id = $1
   AND a.outcome IN ('IN_FLIGHT', 'AMBIGUOUS', 'ACCEPTED')
   AND COALESCE(a.attempt_started_at, a.created_at) >= $2
-  AND COALESCE(a.attempt_started_at, a.created_at) < $3
+  AND COALESCE(a.attempt_started_at, a.created_at) <= $3
 `
 
 type CountContactPromotionalFrequencyInWindowParams struct {
@@ -617,6 +617,28 @@ type CountContactPromotionalFrequencyInWindowParams struct {
 
 func (q *Queries) CountContactPromotionalFrequencyInWindow(ctx context.Context, arg CountContactPromotionalFrequencyInWindowParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countContactPromotionalFrequencyInWindow, arg.ContactID, arg.WindowStart, arg.WindowEnd)
+	var recent_count int64
+	err := row.Scan(&recent_count)
+	return recent_count, err
+}
+
+const countContactPromotionalFrequencySince = `-- name: CountContactPromotionalFrequencySince :one
+SELECT COUNT(DISTINCT COALESCE(a.campaign_recipient_id, a.attempt_id))::bigint AS recent_count
+FROM public.sms_dispatch_attempts a
+JOIN public.campaign_recipients r ON r.campaign_recipient_id = a.campaign_recipient_id
+WHERE a.traffic_type = 'CAMPAIGN'
+  AND r.contact_id = $1
+  AND a.outcome IN ('IN_FLIGHT', 'AMBIGUOUS', 'ACCEPTED')
+  AND COALESCE(a.attempt_started_at, a.created_at) >= $2
+`
+
+type CountContactPromotionalFrequencySinceParams struct {
+	ContactID   string             `json:"contact_id"`
+	WindowStart pgtype.Timestamptz `json:"window_start"`
+}
+
+func (q *Queries) CountContactPromotionalFrequencySince(ctx context.Context, arg CountContactPromotionalFrequencySinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countContactPromotionalFrequencySince, arg.ContactID, arg.WindowStart)
 	var recent_count int64
 	err := row.Scan(&recent_count)
 	return recent_count, err
@@ -1894,6 +1916,37 @@ func (q *Queries) ListRunningCampaigns(ctx context.Context, limitCount int32) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockContactForDispatch = `-- name: LockContactForDispatch :one
+SELECT
+    contact_id,
+    opt_out_marketing,
+    telecom_blacklisted,
+    phone_e164::text AS phone_e164
+FROM public.contacts
+WHERE contact_id = $1::uuid
+  AND deleted_at IS NULL
+FOR UPDATE
+`
+
+type LockContactForDispatchRow struct {
+	ContactID          string `json:"contact_id"`
+	OptOutMarketing    bool   `json:"opt_out_marketing"`
+	TelecomBlacklisted bool   `json:"telecom_blacklisted"`
+	PhoneE164          string `json:"phone_e164"`
+}
+
+func (q *Queries) LockContactForDispatch(ctx context.Context, contactID string) (LockContactForDispatchRow, error) {
+	row := q.db.QueryRow(ctx, lockContactForDispatch, contactID)
+	var i LockContactForDispatchRow
+	err := row.Scan(
+		&i.ContactID,
+		&i.OptOutMarketing,
+		&i.TelecomBlacklisted,
+		&i.PhoneE164,
+	)
+	return i, err
 }
 
 const markCampaignFailed = `-- name: MarkCampaignFailed :one

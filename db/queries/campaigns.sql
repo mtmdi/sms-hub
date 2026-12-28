@@ -262,6 +262,17 @@ SELECT EXISTS (
     WHERE host = sqlc.arg(host) AND is_active = TRUE
 ) AS active;
 
+-- name: LockContactForDispatch :one
+SELECT
+    contact_id,
+    opt_out_marketing,
+    telecom_blacklisted,
+    phone_e164::text AS phone_e164
+FROM public.contacts
+WHERE contact_id = sqlc.arg(contact_id)::uuid
+  AND deleted_at IS NULL
+FOR UPDATE;
+
 -- name: CountContactPromotionalFrequencyInWindow :one
 SELECT COUNT(DISTINCT COALESCE(a.campaign_recipient_id, a.attempt_id))::bigint AS recent_count
 FROM public.sms_dispatch_attempts a
@@ -270,7 +281,16 @@ WHERE a.traffic_type = 'CAMPAIGN'
   AND r.contact_id = sqlc.arg(contact_id)
   AND a.outcome IN ('IN_FLIGHT', 'AMBIGUOUS', 'ACCEPTED')
   AND COALESCE(a.attempt_started_at, a.created_at) >= sqlc.arg(window_start)
-  AND COALESCE(a.attempt_started_at, a.created_at) < sqlc.arg(window_end);
+  AND COALESCE(a.attempt_started_at, a.created_at) <= sqlc.arg(window_end);
+
+-- name: CountContactPromotionalFrequencySince :one
+SELECT COUNT(DISTINCT COALESCE(a.campaign_recipient_id, a.attempt_id))::bigint AS recent_count
+FROM public.sms_dispatch_attempts a
+JOIN public.campaign_recipients r ON r.campaign_recipient_id = a.campaign_recipient_id
+WHERE a.traffic_type = 'CAMPAIGN'
+  AND r.contact_id = sqlc.arg(contact_id)
+  AND a.outcome IN ('IN_FLIGHT', 'AMBIGUOUS', 'ACCEPTED')
+  AND COALESCE(a.attempt_started_at, a.created_at) >= sqlc.arg(window_start);
 
 -- name: UpsertCampaignRecipientSnapshot :one
 INSERT INTO public.campaign_recipients (

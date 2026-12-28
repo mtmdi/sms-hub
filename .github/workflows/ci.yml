@@ -98,3 +98,77 @@ jobs:
 
       - name: Run Phase 1B full verification suite
         run: make verify-phase1b
+
+  phase5a-ac-cmp-016-gate:
+    name: Phase 5A AC-CMP-016 Gate (Disposable Postgres, Zero Real SMS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: smshub_ac_cmp_016
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d smshub_ac_cmp_016"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository (native SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            git fetch --no-tags --depth=1 origin "+refs/pull/${{ github.event.pull_request.number }}/head:refs/remotes/origin/pr-head"
+            git checkout --detach refs/remotes/origin/pr-head
+          else
+            git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+            git checkout --detach FETCH_HEAD
+          fi
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git rev-parse HEAD
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure PostgreSQL client is installed
+        run: |
+          command -v psql >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client)
+          psql --version
+
+      - name: Apply migrations and least-privilege grants to disposable PostgreSQL
+        env:
+          PGPASSWORD: disposable_ci_password
+          ADMIN_DSN: postgres://postgres:disposable_ci_password@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 "$ADMIN_DSN" <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          CREATE EXTENSION IF NOT EXISTS pg_trgm;
+          CREATE EXTENSION IF NOT EXISTS btree_gin;
+          CREATE EXTENSION IF NOT EXISTS btree_gist;
+          CREATE ROLE smshub_ac_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD 'disposable_app_pw';
+          CREATE ROLE smshub_ac_edge_ro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD 'disposable_edge_pw';
+          SQL
+          for migration in $(LC_ALL=C printf "%s\n" db/migrations/*.up.sql | LC_ALL=C sort); do
+            psql -X -v ON_ERROR_STOP=1 -1 "$ADMIN_DSN" -f "$migration"
+          done
+          for grant in db/grants/*.sql; do
+            psql -X -v ON_ERROR_STOP=1 -1 \
+              -v app_role=smshub_ac_app \
+              -v edge_ro_role=smshub_ac_edge_ro \
+              "$ADMIN_DSN" -f "$grant"
+          done
+
+      - name: Execute Phase 5A AC-CMP-016 acceptance gate (zero real SMS, separate from SPEC-06 CP-03)
+        env:
+          SMSHUB_DISPOSABLE_PG_URL: postgres://smshub_ac_app:disposable_app_pw@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
+        run: make test-ac-cmp-016
