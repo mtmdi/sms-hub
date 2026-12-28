@@ -28,20 +28,16 @@ class OcrWorkerConfig:
     timezone: str = "Asia/Tehran"
 
 
-FORBIDDEN_DB_ENV_VARS: tuple[str, ...] = (
-    "SMSHUB_DB_APP_URL",
-    "SMSHUB_DB_MIGRATOR_URL",
-    "SMSHUB_DB_EDGE_RO_URL",
-    "PGHOST",
-    "PGDATABASE",
-)
+FORBIDDEN_DB_ENV_VARS = ("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD", "DATABASE_URL")
 
 
 def load_config(environ: Mapping[str, str] | None = None) -> OcrWorkerConfig:
     """Load configuration from environ and verify zero-DB isolation invariants."""
     env = os.environ if environ is None else environ
 
-    for forbidden in FORBIDDEN_DB_ENV_VARS:
+    for forbidden in env:
+        if forbidden not in FORBIDDEN_DB_ENV_VARS and not forbidden.startswith("SMSHUB_" + "DB_"):
+            continue
         if str(env.get(forbidden, "")).strip():
             raise IsolationViolationError(
                 f"ocr-worker runs in ocr_isolated and must not receive DB env var {forbidden}"

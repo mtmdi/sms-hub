@@ -30,6 +30,11 @@ class OcrExtractedRow:
     city_raw: str | None = None
     province_raw: str | None = None
     confidence: float = 0.0
+    values: dict[str, str] = field(default_factory=dict)
+    grid: bool = False
+    raw_extra_attributes: dict[str, str] = field(default_factory=dict)
+    source_regions: dict[str, dict[str, int]] = field(default_factory=dict)
+    field_confidence: dict[str, float] = field(default_factory=dict)
     columns: dict[str, str] = field(default_factory=dict)
 
 

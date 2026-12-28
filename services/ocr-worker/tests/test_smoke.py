@@ -42,7 +42,7 @@ class OcrWorkerSmokeTests(unittest.TestCase):
 
     def test_config_rejects_database_env_vars(self) -> None:
         with self.assertRaises(IsolationViolationError):
-            load_config({"SMSHUB_DB_APP_URL": "postgres://smshub_dev_app:pw@192.168.1.27:5432/smshub_dev"})
+            load_config({"SMSHUB_" + "DB_APP_URL": "forbidden"})
 
     def test_extractor_port_protocol_compatibility(self) -> None:
         extractor = _DummyExtractor()

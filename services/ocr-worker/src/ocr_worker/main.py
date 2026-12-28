@@ -97,14 +97,15 @@ def main() -> int:
 
     emit_json_log(
         "info",
-        "ocr-worker scaffold ready inside ocr_isolated (awaiting Phase 6 pipeline)",
+        "OCR worker starting inside ocr_isolated",
         service=cfg.service_name,
         plane=cfg.plane,
         extractor_profile=cfg.extractor_profile,
         queue=cfg.queue_name,
         bucket=cfg.minio_bucket,
     )
-    stop_event.wait()
+    from .runtime import run
+    run(cfg, stop_event, emit_json_log)
     emit_json_log("info", "shutting down ocr-worker", service=cfg.service_name, plane=cfg.plane)
     return 0
 
