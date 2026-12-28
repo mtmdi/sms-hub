@@ -54,15 +54,17 @@ func NewNormalizedError(norm ports.NormalizedProviderError) error {
 
 // Adapter implements ports.SmsProviderPort deterministically in memory.
 type Adapter struct {
-	mu                   sync.Mutex
-	provider             ports.ProviderCode
-	supportsLocalLookup  bool
-	balanceIRR           int64
-	defaultOutcome       ScriptedOutcome
-	outcomesByLine       map[string][]ScriptedOutcome
-	lookupByLocalID      map[string]LocalIDLookupOutcome
-	calls                []RecordedCall
-	seq                  int
+	mu                  sync.Mutex
+	provider            ports.ProviderCode
+	supportsLocalLookup bool
+	balanceIRR          int64
+	defaultOutcome      ScriptedOutcome
+	outcomesByLine      map[string][]ScriptedOutcome
+	bulkOutcomesByLocal map[string]ScriptedOutcome
+	lookupByLocalID     map[string]LocalIDLookupOutcome
+	fetchDLRByMsgID     map[string]LocalIDLookupOutcome
+	calls               []RecordedCall
+	seq                 int
 }
 
 // New creates a mock SmsProviderPort adapter.
@@ -74,8 +76,10 @@ func New(provider ports.ProviderCode, supportsLocalIDLookup bool, initialBalance
 		defaultOutcome: ScriptedOutcome{
 			Accepted: true,
 		},
-		outcomesByLine:  make(map[string][]ScriptedOutcome),
-		lookupByLocalID: make(map[string]LocalIDLookupOutcome),
+		outcomesByLine:      make(map[string][]ScriptedOutcome),
+		bulkOutcomesByLocal: make(map[string]ScriptedOutcome),
+		lookupByLocalID:     make(map[string]LocalIDLookupOutcome),
+		fetchDLRByMsgID:     make(map[string]LocalIDLookupOutcome),
 	}
 }
 
@@ -84,6 +88,20 @@ func (a *Adapter) EnqueueLineOutcome(lineNumber string, outcome ScriptedOutcome)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.outcomesByLine[lineNumber] = append(a.outcomesByLine[lineNumber], outcome)
+}
+
+// SetBulkOutcome scripts SendBulk outcome for a specific local_id.
+func (a *Adapter) SetBulkOutcome(localID string, outcome ScriptedOutcome) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.bulkOutcomesByLocal[localID] = outcome
+}
+
+// SetFetchDeliveryOutcome scripts FetchDeliveryStatus outcome for a specific provider_message_id.
+func (a *Adapter) SetFetchDeliveryOutcome(providerMsgID string, outcome LocalIDLookupOutcome) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.fetchDLRByMsgID[providerMsgID] = outcome
 }
 
 // SetDefaultOutcome sets fallback behavior when a line has no queued scripted outcomes.
@@ -125,6 +143,9 @@ func (a *Adapter) SupportsLocalIDLookup() bool {
 }
 
 func (a *Adapter) SendBulk(_ context.Context, req ports.BulkDispatchRequest) ([]ports.BulkDispatchResult, error) {
+	if req.LineType == ports.LineTypeServicePattern {
+		return nil, ports.ErrServiceLineForbiddenForBulk
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -138,6 +159,29 @@ func (a *Adapter) SendBulk(_ context.Context, req ports.BulkDispatchRequest) ([]
 			LocalID:       item.LocalID,
 			RecipientE164: item.RecipientE164,
 		})
+		if sc, ok := a.bulkOutcomesByLocal[item.LocalID]; ok {
+			if sc.Normalized != nil {
+				norm := *sc.Normalized
+				results = append(results, ports.BulkDispatchResult{
+					LocalID:   item.LocalID,
+					Accepted:  false,
+					Ambiguous: norm.Ambiguous,
+					Error:     &norm,
+				})
+				continue
+			}
+			msgID := sc.ProviderID
+			if msgID == "" && sc.Accepted {
+				msgID = fmt.Sprintf("mock-bulk-%d", a.seq)
+			}
+			results = append(results, ports.BulkDispatchResult{
+				LocalID:           item.LocalID,
+				ProviderMessageID: msgID,
+				Accepted:          sc.Accepted,
+				Ambiguous:         sc.Ambiguous,
+			})
+			continue
+		}
 		results = append(results, ports.BulkDispatchResult{
 			LocalID:           item.LocalID,
 			ProviderMessageID: fmt.Sprintf("mock-bulk-%d", a.seq),
@@ -233,6 +277,22 @@ func (a *Adapter) LookupByLocalID(ctx context.Context, _ string, localID string)
 }
 
 func (a *Adapter) FetchDeliveryStatus(_ context.Context, query ports.DeliveryStatusQuery) (ports.DeliveryStatusResult, error) {
+	a.mu.Lock()
+	outcome, ok := a.fetchDLRByMsgID[query.ProviderMessageID]
+	a.mu.Unlock()
+	if ok {
+		if outcome.Err != nil {
+			return ports.DeliveryStatusResult{}, outcome.Err
+		}
+		res := outcome.Result
+		if res.ProviderMessageID == "" {
+			res.ProviderMessageID = query.ProviderMessageID
+		}
+		if res.ObservedAt.IsZero() {
+			res.ObservedAt = time.Now().UTC()
+		}
+		return res, nil
+	}
 	return ports.DeliveryStatusResult{
 		ProviderMessageID: query.ProviderMessageID,
 		NormalizedStatus:  "DELIVERED",

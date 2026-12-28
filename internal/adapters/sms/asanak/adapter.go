@@ -184,7 +184,11 @@ func (a *Adapter) SendPatternOTP(ctx context.Context, req ports.PatternOTPReques
 }
 
 // SendBulk sends promotional messages via /sendsms (with send_to_blacklist=0).
+// Service lines are strictly rejected (INV-001).
 func (a *Adapter) SendBulk(ctx context.Context, req ports.BulkDispatchRequest) ([]ports.BulkDispatchResult, error) {
+	if req.LineType == ports.LineTypeServicePattern {
+		return nil, ports.ErrServiceLineForbiddenForBulk
+	}
 	if strings.TrimSpace(req.LineNumber) == "" {
 		return nil, errors.New("line_number is required")
 	}
@@ -197,7 +201,8 @@ func (a *Adapter) SendBulk(ctx context.Context, req ports.BulkDispatchRequest) (
 	for _, item := range req.Items {
 		localDest, err := phone.ToLocal09(item.RecipientE164)
 		if err != nil {
-			results = append(results, ports.BulkDispatchResult{LocalID: item.LocalID, Accepted: false})
+			norm := a.NormalizeError(fmt.Errorf("%w: %v", errInvalidDestinationInput, err))
+			results = append(results, ports.BulkDispatchResult{LocalID: item.LocalID, Accepted: false, Error: &norm})
 			continue
 		}
 		var resp sendSMSResponse
@@ -215,6 +220,7 @@ func (a *Adapter) SendBulk(ctx context.Context, req ports.BulkDispatchRequest) (
 				LocalID:   item.LocalID,
 				Accepted:  false,
 				Ambiguous: norm.Ambiguous,
+				Error:     &norm,
 			})
 			continue
 		}
