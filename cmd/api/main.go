@@ -18,6 +18,7 @@ import (
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
 	"github.com/mtmdi/sms-hub/internal/modules/campaigns"
 	"github.com/mtmdi/sms-hub/internal/modules/crm"
+	"github.com/mtmdi/sms-hub/internal/modules/ocr"
 	"github.com/mtmdi/sms-hub/internal/modules/otp"
 	"github.com/mtmdi/sms-hub/internal/platform/broker"
 	"github.com/mtmdi/sms-hub/internal/platform/cache"
@@ -25,6 +26,7 @@ import (
 	"github.com/mtmdi/sms-hub/internal/platform/db"
 	"github.com/mtmdi/sms-hub/internal/platform/httpx"
 	"github.com/mtmdi/sms-hub/internal/platform/logger"
+	"github.com/mtmdi/sms-hub/internal/platform/storage"
 	"github.com/mtmdi/sms-hub/internal/ports"
 	"github.com/redis/go-redis/v9"
 )
@@ -135,6 +137,9 @@ func main() {
 	)
 	crmSvc := crm.NewService(pool, []byte(cfg.AdminJWTSecret))
 	crm.RegisterRoutes(router, crmSvc, bearerMW)
+	ocrService := ocr.Service{Pool: pool, Store: storage.Client{Endpoint: cfg.MinIOEndpoint, Access: cfg.MinIOAccessKey, Secret: cfg.MinIOSecretKey}, Broker: os.Getenv("RABBITMQ_OCR_URL")}
+	ocr.RegisterRoutes(router, ocrService, []byte(cfg.AdminJWTSecret), bearerMW)
+	ocrService.Run(ctx)
 	otp.RegisterOTPRoutes(router, otpSvc, apiKeyMW)
 	otp.RegisterAdminOTPRoutes(router, otpSvc, bearerMW)
 
