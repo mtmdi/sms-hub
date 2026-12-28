@@ -130,6 +130,16 @@ type Querier interface {
 	MarkContactTelecomBlacklistedFromDLR(ctx context.Context, arg MarkContactTelecomBlacklistedFromDLRParams) error
 	MarkMessageOutboxPublished(ctx context.Context, arg MarkMessageOutboxPublishedParams) error
 	NextCampaignAttemptNumber(ctx context.Context, campaignRecipientID pgtype.UUID) (int32, error)
+	OCRBatch(ctx context.Context, importBatchID string) (json.RawMessage, error)
+	OCRComplete(ctx context.Context, importBatchID string) (int64, error)
+	OCRCreateBatch(ctx context.Context, arg OCRCreateBatchParams) error
+	OCRImage(ctx context.Context, arg OCRImageParams) error
+	OCRLock(ctx context.Context, importBatchID string) (OCRLockRow, error)
+	OCRMarkPurge(ctx context.Context, importBatchID string) error
+	OCRQueue(ctx context.Context, arg OCRQueueParams) error
+	OCRReserveCommit(ctx context.Context, arg OCRReserveCommitParams) (int64, error)
+	OCRStage(ctx context.Context, arg OCRStageParams) (int64, error)
+	OCRTemplate(ctx context.Context, templateID string) (json.RawMessage, error)
 	PauseCampaign(ctx context.Context, arg PauseCampaignParams) (Campaign, error)
 	PublishEdgeShortLinksForCampaignRevision(ctx context.Context, arg PublishEdgeShortLinksForCampaignRevisionParams) error
 	RecordClick(ctx context.Context, arg RecordClickParams) (int64, error)
