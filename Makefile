@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-analytics test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -113,6 +113,14 @@ test-campaigns:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
 	command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }; \
 	"$(GO)" test -race -count=1 -v ./internal/modules/campaigns/...
+
+# Phase 5A AC-CMP-016 Concurrency Gate (Disposable Postgres + Mock Provider, Zero Real SMS, Separate from SPEC-06 CP-03)
+test-ac-cmp-016:
+	@set -eu; export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
+	command -v "$(GO)" >/dev/null 2>&1 || { printf '%s\n' 'go is not installed on this host.' >&2; exit 1; }; \
+	test -n "$${SMSHUB_DISPOSABLE_PG_URL:-$${AC_CMP_016_PG_URL:-}}" || { \
+		printf '%s\n' 'FAIL: SMSHUB_DISPOSABLE_PG_URL is required for Phase 5A AC-CMP-016 acceptance gate (refusing to skip).' >&2; exit 1; }; \
+	AC_CMP_016_REQUIRED=1 "$(GO)" test -race -count=1 -v -run TestACCMP016 ./internal/modules/campaigns/...
 
 test-otp:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
