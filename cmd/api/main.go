@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/mtmdi/sms-hub/internal/adapters/sms/asanak"
+	"github.com/mtmdi/sms-hub/internal/modules/analytics"
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
 	"github.com/mtmdi/sms-hub/internal/modules/campaigns"
 	"github.com/mtmdi/sms-hub/internal/modules/crm"
@@ -144,6 +145,7 @@ func main() {
 	}, cmpRepo, map[ports.ProviderCode]ports.SmsProviderPort{
 		ports.ProviderAsanak: asanakAdapter,
 	})
+	analytics.RegisterRoutes(router, pool, []byte(cfg.AdminJWTSecret), bearerMW)
 	campaigns.RegisterRoutes(router, cmpSvc, bearerMW)
 
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

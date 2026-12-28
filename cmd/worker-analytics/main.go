@@ -7,10 +7,11 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/mtmdi/sms-hub/internal/adapters/analytics/matomo"
+	"github.com/mtmdi/sms-hub/internal/modules/analytics"
 	"github.com/mtmdi/sms-hub/internal/platform/config"
 	"github.com/mtmdi/sms-hub/internal/platform/db"
 	"github.com/mtmdi/sms-hub/internal/platform/logger"
-	_ "github.com/rabbitmq/amqp091-go"
 )
 
 func main() {
@@ -31,7 +32,6 @@ func main() {
 	}
 	defer pool.Close()
 
-	log.Info("worker-analytics scaffold ready (awaiting Phase 5 analytics.click consumer bindings)")
-	<-ctx.Done()
-	log.Info("shutting down worker-analytics")
+	worker := analytics.Worker{Pool: pool, Tracker: &matomo.Tracker{Endpoint: cfg.MatomoURL, Site: cfg.MatomoSiteID, Token: cfg.MatomoTokenAuth}}
+	worker.Run(ctx, cfg.RabbitMQCoreURL)
 }
