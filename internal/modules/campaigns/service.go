@@ -480,7 +480,7 @@ func (s *Service) ApproveAndLaunch(ctx context.Context, actor Actor, campaignID 
 	now := s.cfg.NowFn().UTC()
 	var balIRR int64
 	var obsAt time.Time
-	if p.WalletBalanceIRR != nil && p.WalletObservedAt != nil && now.Sub(*p.WalletObservedAt) <= s.cfg.WalletFreshness {
+	if p.WalletBalanceIRR != nil && p.WalletObservedAt != nil && absDuration(now.Sub(*p.WalletObservedAt)) <= s.cfg.WalletFreshness {
 		balIRR = *p.WalletBalanceIRR
 		obsAt = *p.WalletObservedAt
 	} else if adapter := s.adapters[p.ProviderCode]; adapter != nil {

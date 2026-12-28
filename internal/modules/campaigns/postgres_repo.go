@@ -1645,6 +1645,9 @@ func (r *PostgresRepository) ReconcileDLR(ctx context.Context, input DLRReconcil
 			processedAt = &ts
 
 			curStatus := string(matched.DeliveryStatus)
+			if isTerminalDLRStatus(curStatus) && isTerminalDLRStatus(input.NormalizedStatus) && curStatus != input.NormalizedStatus {
+				return newFault("ERR-SMS-008", "conflicting terminal DLR status for delivery attempt")
+			}
 			if !isTerminalDLRStatus(curStatus) || curStatus == "ACCEPTED_BY_PROVIDER" {
 				if _, err := tx.Exec(ctx, `UPDATE public.sms_dispatch_attempts SET delivery_status = $1::sms_delivery_status, next_dlr_poll_at = NULL, updated_at = $2 WHERE attempt_id = $3::uuid`,
 					input.NormalizedStatus, input.ObservedAt.UTC(), matched.AttemptID); err != nil {

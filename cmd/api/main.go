@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/mtmdi/sms-hub/internal/adapters/sms/asanak"
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
+	"github.com/mtmdi/sms-hub/internal/modules/campaigns"
 	"github.com/mtmdi/sms-hub/internal/modules/crm"
 	"github.com/mtmdi/sms-hub/internal/modules/otp"
 	"github.com/mtmdi/sms-hub/internal/platform/broker"
@@ -131,9 +132,19 @@ func main() {
 		[]auth.PepperVersion{{KeyID: cfg.OTPAuthPepperKeyID, Secret: []byte(cfg.OTPAuthPepper)}},
 		"otp:send",
 	)
-	crm.RegisterRoutes(router, crm.NewService(pool, []byte(cfg.AdminJWTSecret)), bearerMW)
+	crmSvc := crm.NewService(pool, []byte(cfg.AdminJWTSecret))
+	crm.RegisterRoutes(router, crmSvc, bearerMW)
 	otp.RegisterOTPRoutes(router, otpSvc, apiKeyMW)
 	otp.RegisterAdminOTPRoutes(router, otpSvc, bearerMW)
+
+	cmpRepo := campaigns.NewPostgresRepository(pool, crmSvc)
+	cmpSvc := campaigns.NewService(campaigns.ServiceConfig{
+		AEADSecret:       aeadKey,
+		ShortLinkBaseURL: os.Getenv("SHORT_LINK_BASE_URL"),
+	}, cmpRepo, map[ports.ProviderCode]ports.SmsProviderPort{
+		ports.ProviderAsanak: asanakAdapter,
+	})
+	campaigns.RegisterRoutes(router, cmpSvc, bearerMW)
 
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, r, httpx.ProblemDetails{

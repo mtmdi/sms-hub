@@ -1462,6 +1462,9 @@ func (m *MemoryRepository) ReconcileDLR(_ context.Context, input DLRReconcileInp
 	eventID := newUUIDv7()
 	procStatus := "QUARANTINED"
 	if matched != nil {
+		if isTerminalDLRStatus(matched.DeliveryStatus) && isTerminalDLRStatus(input.NormalizedStatus) && matched.DeliveryStatus != input.NormalizedStatus {
+			return DlrReceipt{}, newFault("ERR-SMS-008", "conflicting terminal DLR status for delivery attempt")
+		}
 		procStatus = "APPLIED"
 		if !isTerminalDLRStatus(matched.DeliveryStatus) || matched.DeliveryStatus == "ACCEPTED_BY_PROVIDER" {
 			matched.DeliveryStatus = input.NormalizedStatus
