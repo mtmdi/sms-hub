@@ -46,6 +46,7 @@ type Querier interface {
 	CRMUpdateAttribute(ctx context.Context, arg CRMUpdateAttributeParams) (json.RawMessage, error)
 	CRMUpdateContact(ctx context.Context, arg CRMUpdateContactParams) (json.RawMessage, error)
 	CRMUpdateSegment(ctx context.Context, arg CRMUpdateSegmentParams) (json.RawMessage, error)
+	CampaignFunnel(ctx context.Context, arg CampaignFunnelParams) (json.RawMessage, error)
 	CancelCampaign(ctx context.Context, arg CancelCampaignParams) (Campaign, error)
 	CancelPendingCampaignRecipients(ctx context.Context, arg CancelPendingCampaignRecipientsParams) error
 	CancelStaleCampaignRecipients(ctx context.Context, arg CancelStaleCampaignRecipientsParams) error
@@ -53,7 +54,10 @@ type Querier interface {
 	CheckDatabaseHealth(ctx context.Context) (int32, error)
 	ClaimCampaignForPrepareSnapshot(ctx context.Context, arg ClaimCampaignForPrepareSnapshotParams) (Campaign, error)
 	ClaimCampaignRecipientsBatch(ctx context.Context, arg ClaimCampaignRecipientsBatchParams) ([]ClaimCampaignRecipientsBatchRow, error)
+	ClaimClick(ctx context.Context, arg ClaimClickParams) (int64, error)
 	ClaimMessageOutboxBatch(ctx context.Context, arg ClaimMessageOutboxBatchParams) ([]ClaimMessageOutboxBatchRow, error)
+	ClickDispatch(ctx context.Context, shortCode string) (pgtype.Timestamptz, error)
+	ClickGroups(ctx context.Context, arg ClickGroupsParams) ([]ClickGroupsRow, error)
 	CloseOpenTariffWindow(ctx context.Context, arg CloseOpenTariffWindowParams) error
 	CompleteCampaign(ctx context.Context, arg CompleteCampaignParams) (Campaign, error)
 	CountContactPromotionalFrequencyInWindow(ctx context.Context, arg CountContactPromotionalFrequencyInWindowParams) (int64, error)
@@ -64,7 +68,9 @@ type Querier interface {
 	// Plaintext OTP codes and rendered OTP bodies are NEVER persisted (SPEC-04C, BR-OTP-010).
 	CreateOTPClientApp(ctx context.Context, arg CreateOTPClientAppParams) (CreateOTPClientAppRow, error)
 	CreateOTPTemplate(ctx context.Context, arg CreateOTPTemplateParams) (OtpTemplate, error)
+	EnqueueHumanClick(ctx context.Context, arg EnqueueHumanClickParams) error
 	FinalizeCampaignSnapshot(ctx context.Context, arg FinalizeCampaignSnapshotParams) (Campaign, error)
+	FirstClickTimes(ctx context.Context, arg FirstClickTimesParams) ([]float64, error)
 	GetActiveOTPTemplateByKeyAndProvider(ctx context.Context, arg GetActiveOTPTemplateByKeyAndProviderParams) (OtpTemplate, error)
 	GetAdminUserByID(ctx context.Context, adminUserID string) (AdminUser, error)
 	// Auth and append-only audit log queries matching SPEC-02 and SPEC-04C.
@@ -103,6 +109,7 @@ type Querier interface {
 	InsertSMSCostLedgerEstimate(ctx context.Context, arg InsertSMSCostLedgerEstimateParams) (InsertSMSCostLedgerEstimateRow, error)
 	InsertSMSDLREvent(ctx context.Context, arg InsertSMSDLREventParams) (InsertSMSDLREventRow, error)
 	InsertSMSDispatchAttempt(ctx context.Context, arg InsertSMSDispatchAttemptParams) (InsertSMSDispatchAttemptRow, error)
+	InspectLink(ctx context.Context, shortCode string) (InspectLinkRow, error)
 	IsFirstPartyTrackingDomainActive(ctx context.Context, host string) (bool, error)
 	ListActiveIranCitiesByProvince(ctx context.Context, provinceID int16) ([]IranCity, error)
 	// Reference Iranian geo lookup queries.
@@ -123,8 +130,12 @@ type Querier interface {
 	NextCampaignAttemptNumber(ctx context.Context, campaignRecipientID pgtype.UUID) (int32, error)
 	PauseCampaign(ctx context.Context, arg PauseCampaignParams) (Campaign, error)
 	PublishEdgeShortLinksForCampaignRevision(ctx context.Context, arg PublishEdgeShortLinksForCampaignRevisionParams) error
+	RecordClick(ctx context.Context, arg RecordClickParams) (int64, error)
+	ResolveEdgeCode(ctx context.Context, shortCode string) (VEdgeShortLink, error)
 	ResumeCampaign(ctx context.Context, arg ResumeCampaignParams) (Campaign, error)
 	RevokeStaleShortLinksForCampaign(ctx context.Context, arg RevokeStaleShortLinksForCampaignParams) error
+	TrackingAudit(ctx context.Context, arg TrackingAuditParams) error
+	TrackingHosts(ctx context.Context, arg TrackingHostsParams) ([]FirstPartyTrackingDomain, error)
 	UpdateCampaignAttemptOutcome(ctx context.Context, arg UpdateCampaignAttemptOutcomeParams) error
 	UpdateCampaignRecipientAfterDispatch(ctx context.Context, arg UpdateCampaignRecipientAfterDispatchParams) error
 	UpdateCampaignWithVersion(ctx context.Context, arg UpdateCampaignWithVersionParams) (Campaign, error)
