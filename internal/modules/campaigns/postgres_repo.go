@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -1251,171 +1252,212 @@ func (r *PostgresRepository) MarkCampaignFailed(ctx context.Context, campaignID 
 func (r *PostgresRepository) ClaimRecipientsAndLedgerEstimates(ctx context.Context, campaign Campaign, aeadKey []byte, batchSize int, now time.Time) ([]ClaimedDispatchItem, int64, error) {
 	var items []ClaimedDispatchItem
 	var totalParts int64
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		q := sqlcgen.New(tx)
-		cRow, err := q.GetCampaignByIDForUpdate(ctx, campaign.CampaignID)
-		if err != nil {
-			return err
+
+	// Explicitly run under READ COMMITTED so post-lock frequency-cap counts observe
+	// promotional reservations committed by concurrent transactions that held the lock first.
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := sqlcgen.New(tx)
+	cRow, err := q.GetCampaignByIDForUpdate(ctx, campaign.CampaignID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if cRow.Status != sqlcgen.CampaignStatusRUNNING || !cRow.ProviderID.Valid || !cRow.LineID.Valid {
+		return nil, 0, tx.Commit(ctx)
+	}
+	provID := *uuidString(cRow.ProviderID)
+	lineID := *uuidString(cRow.LineID)
+	prov, err := q.GetSMSProviderByID(ctx, provID)
+	if err != nil {
+		return nil, 0, err
+	}
+	line, err := q.GetSenderLineByID(ctx, lineID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !prov.IsActive || prov.AccountLineType != sqlcgen.SmsLineTypePROMOTIONAL || !line.IsActive || line.LineType != sqlcgen.SmsLineTypePROMOTIONAL {
+		return nil, 0, newFault("ERR-CMP-001", "campaign provider/line must be active PROMOTIONAL")
+	}
+	committed, err := q.GetCampaignCommittedCostIRR(ctx, pgUUID(cRow.CampaignID))
+	if err != nil {
+		return nil, 0, err
+	}
+	picked, err := q.ClaimCampaignRecipientsBatch(ctx, sqlcgen.ClaimCampaignRecipientsBatchParams{
+		UpdatedAt:        now.UTC(),
+		TargetCampaignID: cRow.CampaignID,
+		SnapshotRevision: cRow.SnapshotRevision,
+		NowTs:            pgTsPtr(&now),
+		BatchLimit:       int32(batchSize),
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(picked) == 0 {
+		return nil, 0, tx.Commit(ctx)
+	}
+
+	// Acquire exclusive contact-level FOR UPDATE locks strictly in ascending contact_id order
+	// BEFORE checking consent or counting promotional sends (AC-CMP-016 deadlock & race freedom).
+	seenContacts := make(map[string]struct{}, len(picked))
+	sortedContactIDs := make([]string, 0, len(picked))
+	for _, rec := range picked {
+		cid := strings.ToLower(rec.ContactID)
+		if _, exists := seenContacts[cid]; exists {
+			continue
 		}
-		if cRow.Status != sqlcgen.CampaignStatusRUNNING || !cRow.ProviderID.Valid || !cRow.LineID.Valid {
-			return nil
+		seenContacts[cid] = struct{}{}
+		sortedContactIDs = append(sortedContactIDs, cid)
+	}
+	sort.Strings(sortedContactIDs)
+
+	lockedContacts := make(map[string]sqlcgen.LockContactForDispatchRow, len(sortedContactIDs))
+	for _, cid := range sortedContactIDs {
+		ct, lErr := q.LockContactForDispatch(ctx, cid)
+		if errors.Is(lErr, pgx.ErrNoRows) {
+			continue
 		}
-		provID := *uuidString(cRow.ProviderID)
-		lineID := *uuidString(cRow.LineID)
-		prov, err := q.GetSMSProviderByID(ctx, provID)
-		if err != nil {
-			return err
+		if lErr != nil {
+			return nil, 0, lErr
 		}
-		line, err := q.GetSenderLineByID(ctx, lineID)
-		if err != nil {
-			return err
+		lockedContacts[cid] = ct
+	}
+
+	winStart := now.UTC().Add(-DefaultFrequencyWindow)
+	for _, rec := range picked {
+		ct, ok := lockedContacts[strings.ToLower(rec.ContactID)]
+		if !ok || ct.OptOutMarketing || ct.PhoneE164 != rec.PhoneE164 || (cRow.ExcludeKnownBlacklisted && ct.TelecomBlacklisted) {
+			if uErr := q.UpdateCampaignRecipientAfterDispatch(ctx, sqlcgen.UpdateCampaignRecipientAfterDispatchParams{
+				DispatchStatus:      "SUPPRESSED",
+				DlrStatus:           sqlcgen.SmsDeliveryStatusEXPIRED,
+				UpdatedAt:           now.UTC(),
+				CampaignRecipientID: rec.CampaignRecipientID,
+			}); uErr != nil {
+				return nil, 0, uErr
+			}
+			continue
 		}
-		if !prov.IsActive || prov.AccountLineType != sqlcgen.SmsLineTypePROMOTIONAL || !line.IsActive || line.LineType != sqlcgen.SmsLineTypePROMOTIONAL {
-			return newFault("ERR-CMP-001", "campaign provider/line must be active PROMOTIONAL")
-		}
-		committed, err := q.GetCampaignCommittedCostIRR(ctx, pgUUID(cRow.CampaignID))
-		if err != nil {
-			return err
-		}
-		picked, err := q.ClaimCampaignRecipientsBatch(ctx, sqlcgen.ClaimCampaignRecipientsBatchParams{
-			UpdatedAt:        now.UTC(),
-			TargetCampaignID: cRow.CampaignID,
-			SnapshotRevision: cRow.SnapshotRevision,
-			NowTs:            pgTsPtr(&now),
-			BatchLimit:       int32(batchSize),
-		})
-		if err != nil {
-			return err
-		}
-		winStart := now.UTC().Add(-DefaultFrequencyWindow)
-		for _, rec := range picked {
-			var optOut, blk bool
-			var curPhone string
-			if sErr := tx.QueryRow(ctx, `SELECT opt_out_marketing, telecom_blacklisted, phone_e164::text FROM public.contacts WHERE contact_id = $1 AND deleted_at IS NULL FOR SHARE`, rec.ContactID).Scan(&optOut, &blk, &curPhone); sErr != nil || optOut || curPhone != rec.PhoneE164 || (cRow.ExcludeKnownBlacklisted && blk) {
-				_ = q.UpdateCampaignRecipientAfterDispatch(ctx, sqlcgen.UpdateCampaignRecipientAfterDispatchParams{
+		if !cRow.OverrideFrequencyCap {
+			recentCnt, fErr := q.CountContactPromotionalFrequencySince(ctx, sqlcgen.CountContactPromotionalFrequencySinceParams{
+				ContactID:   rec.ContactID,
+				WindowStart: pgTsPtr(&winStart),
+			})
+			if fErr != nil {
+				return nil, 0, fErr
+			}
+			if recentCnt >= DefaultFrequencyCap {
+				if uErr := q.UpdateCampaignRecipientAfterDispatch(ctx, sqlcgen.UpdateCampaignRecipientAfterDispatchParams{
 					DispatchStatus:      "SUPPRESSED",
 					DlrStatus:           sqlcgen.SmsDeliveryStatusEXPIRED,
 					UpdatedAt:           now.UTC(),
 					CampaignRecipientID: rec.CampaignRecipientID,
-				})
+				}); uErr != nil {
+					return nil, 0, uErr
+				}
 				continue
 			}
-			if !cRow.OverrideFrequencyCap {
-				recentCnt, fErr := q.CountContactPromotionalFrequencyInWindow(ctx, sqlcgen.CountContactPromotionalFrequencyInWindowParams{
-					ContactID:   rec.ContactID,
-					WindowStart: pgTsPtr(&winStart),
-					WindowEnd:   pgTsPtr(&now),
-				})
-				if fErr != nil {
-					return fErr
-				}
-				if recentCnt >= DefaultFrequencyCap {
-					_ = q.UpdateCampaignRecipientAfterDispatch(ctx, sqlcgen.UpdateCampaignRecipientAfterDispatchParams{
-						DispatchStatus:      "SUPPRESSED",
-						DlrStatus:           sqlcgen.SmsDeliveryStatusEXPIRED,
-						UpdatedAt:           now.UTC(),
-						CampaignRecipientID: rec.CampaignRecipientID,
-					})
-					continue
-				}
-			}
-			tariff, err := q.GetEffectiveProviderTariff(ctx, sqlcgen.GetEffectiveProviderTariffParams{
-				ProviderID:       provID,
-				Encoding:         rec.Encoding,
-				AtTime:           now.UTC(),
-				NormalizedDigits: strings.TrimPrefix(rec.PhoneE164, "+"),
-			})
-			if err != nil {
-				return err
-			}
-			estCost := int64(rec.PartCount) * tariff.UnitTariffIrr
-			if committed+estCost > cRow.BudgetCapIrr {
-				if _, pErr := q.PauseCampaign(ctx, sqlcgen.PauseCampaignParams{
-					PauseReason:     pgText("OPERATIONAL"),
-					UpdatedAt:       now.UTC(),
-					CampaignID:      cRow.CampaignID,
-					ExpectedVersion: cRow.RowVersion,
-				}); pErr != nil {
-					return pErr
-				}
-				break
-			}
-			plain, err := openRenderedText(aeadKey, cRow.CampaignID, rec.CampaignRecipientID, rec.RenderedTextCiphertext)
-			if err != nil {
-				return err
-			}
-			attNo, err := q.NextCampaignAttemptNumber(ctx, pgUUID(rec.CampaignRecipientID))
-			if err != nil {
-				return err
-			}
-			attID := newUUIDv7()
-			localID := fmt.Sprintf("cmp-%s-%d", rec.CampaignRecipientID, attNo)
-			if _, err := q.InsertCampaignDispatchAttempt(ctx, sqlcgen.InsertCampaignDispatchAttemptParams{
-				AttemptID:           attID,
-				CampaignRecipientID: pgUUID(rec.CampaignRecipientID),
-				CampaignID:          pgUUID(cRow.CampaignID),
-				AttemptNo:           int16(attNo),
-				ProviderID:          provID,
-				LineID:              lineID,
-				TariffID:            tariff.TariffID,
-				LocalID:             localID,
-				AttemptStartedAt:    pgTsPtr(&now),
-				CreatedAt:           now.UTC(),
-				UpdatedAt:           now.UTC(),
-			}); err != nil {
-				return err
-			}
-			dedup := sha256OpKey("BILLING", attID, "ESTIMATE")
-			if _, err := q.InsertEventDedupKey(ctx, sqlcgen.InsertEventDedupKeyParams{
-				Namespace: "BILLING",
-				DedupKey:  dedup,
-				EventAt:   now.UTC(),
-				ExpiresAt: now.UTC().Add(365 * 24 * time.Hour),
-			}); err != nil {
-				return err
-			}
-			if err := q.InsertCampaignCostLedgerEntry(ctx, sqlcgen.InsertCampaignCostLedgerEntryParams{
-				CreatedAt:           now.UTC(),
-				LedgerEntryID:       newUUIDv7(),
-				DedupKey:            dedup,
-				CampaignID:          pgUUID(cRow.CampaignID),
-				ReferenceDispatchID: rec.CampaignRecipientID,
-				AttemptID:           attID,
-				ProviderID:          provID,
-				LineID:              lineID,
-				TariffID:            tariff.TariffID,
-				Encoding:            rec.Encoding,
-				PartCount:           rec.PartCount,
-				UnitTariffIrr:       tariff.UnitTariffIrr,
-				EstimatedCostIrr:    estCost,
-				BilledDeltaIrr:      0,
-				EntryType:           sqlcgen.CostEntryTypeESTIMATE,
-				DeliveryStatus:      sqlcgen.SmsDeliveryStatusDISPATCHING,
-			}); err != nil {
-				return err
-			}
-			committed += estCost
-			totalParts += int64(rec.PartCount)
-			items = append(items, ClaimedDispatchItem{
-				CampaignRecipientID: rec.CampaignRecipientID,
-				CampaignID:          cRow.CampaignID,
-				ContactID:           rec.ContactID,
-				PhoneE164:           rec.PhoneE164,
-				RenderedText:        plain,
-				PartCount:           int(rec.PartCount),
-				AttemptID:           attID,
-				ProviderID:          provID,
-				LineID:              lineID,
-				LineNumber:          line.LineNumber,
-				CredentialsRef:      prov.CredentialsRef,
-				TariffID:            tariff.TariffID,
-				LocalID:             localID,
-				EstimatedCostIRR:    estCost,
-			})
 		}
-		return nil
-	})
-	return items, totalParts, err
+		tariff, err := q.GetEffectiveProviderTariff(ctx, sqlcgen.GetEffectiveProviderTariffParams{
+			ProviderID:       provID,
+			Encoding:         rec.Encoding,
+			AtTime:           now.UTC(),
+			NormalizedDigits: strings.TrimPrefix(rec.PhoneE164, "+"),
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+		estCost := int64(rec.PartCount) * tariff.UnitTariffIrr
+		if committed+estCost > cRow.BudgetCapIrr {
+			if _, pErr := q.PauseCampaign(ctx, sqlcgen.PauseCampaignParams{
+				PauseReason:     pgText("OPERATIONAL"),
+				UpdatedAt:       now.UTC(),
+				CampaignID:      cRow.CampaignID,
+				ExpectedVersion: cRow.RowVersion,
+			}); pErr != nil {
+				return nil, 0, pErr
+			}
+			break
+		}
+		plain, err := openRenderedText(aeadKey, cRow.CampaignID, rec.CampaignRecipientID, rec.RenderedTextCiphertext)
+		if err != nil {
+			return nil, 0, err
+		}
+		attNo, err := q.NextCampaignAttemptNumber(ctx, pgUUID(rec.CampaignRecipientID))
+		if err != nil {
+			return nil, 0, err
+		}
+		attID := newUUIDv7()
+		localID := fmt.Sprintf("cmp-%s-%d", rec.CampaignRecipientID, attNo)
+		if _, err := q.InsertCampaignDispatchAttempt(ctx, sqlcgen.InsertCampaignDispatchAttemptParams{
+			AttemptID:           attID,
+			CampaignRecipientID: pgUUID(rec.CampaignRecipientID),
+			CampaignID:          pgUUID(cRow.CampaignID),
+			AttemptNo:           int16(attNo),
+			ProviderID:          provID,
+			LineID:              lineID,
+			TariffID:            tariff.TariffID,
+			LocalID:             localID,
+			AttemptStartedAt:    pgTsPtr(&now),
+			CreatedAt:           now.UTC(),
+			UpdatedAt:           now.UTC(),
+		}); err != nil {
+			return nil, 0, err
+		}
+		dedup := sha256OpKey("BILLING", attID, "ESTIMATE")
+		if _, err := q.InsertEventDedupKey(ctx, sqlcgen.InsertEventDedupKeyParams{
+			Namespace: "BILLING",
+			DedupKey:  dedup,
+			EventAt:   now.UTC(),
+			ExpiresAt: now.UTC().Add(365 * 24 * time.Hour),
+		}); err != nil {
+			return nil, 0, err
+		}
+		if err := q.InsertCampaignCostLedgerEntry(ctx, sqlcgen.InsertCampaignCostLedgerEntryParams{
+			CreatedAt:           now.UTC(),
+			LedgerEntryID:       newUUIDv7(),
+			DedupKey:            dedup,
+			CampaignID:          pgUUID(cRow.CampaignID),
+			ReferenceDispatchID: rec.CampaignRecipientID,
+			AttemptID:           attID,
+			ProviderID:          provID,
+			LineID:              lineID,
+			TariffID:            tariff.TariffID,
+			Encoding:            rec.Encoding,
+			PartCount:           rec.PartCount,
+			UnitTariffIrr:       tariff.UnitTariffIrr,
+			EstimatedCostIrr:    estCost,
+			BilledDeltaIrr:      0,
+			EntryType:           sqlcgen.CostEntryTypeESTIMATE,
+			DeliveryStatus:      sqlcgen.SmsDeliveryStatusDISPATCHING,
+		}); err != nil {
+			return nil, 0, err
+		}
+		committed += estCost
+		totalParts += int64(rec.PartCount)
+		items = append(items, ClaimedDispatchItem{
+			CampaignRecipientID: rec.CampaignRecipientID,
+			CampaignID:          cRow.CampaignID,
+			ContactID:           rec.ContactID,
+			PhoneE164:           rec.PhoneE164,
+			RenderedText:        plain,
+			PartCount:           int(rec.PartCount),
+			AttemptID:           attID,
+			ProviderID:          provID,
+			LineID:              lineID,
+			LineNumber:          line.LineNumber,
+			CredentialsRef:      prov.CredentialsRef,
+			TariffID:            tariff.TariffID,
+			LocalID:             localID,
+			EstimatedCostIRR:    estCost,
+		})
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, 0, err
+	}
+	return items, totalParts, nil
 }
 
 func (r *PostgresRepository) RecordBulkAttemptOutcome(ctx context.Context, item ClaimedDispatchItem, res ports.BulkDispatchResult, now time.Time) error {

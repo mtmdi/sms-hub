@@ -61,6 +61,7 @@ type Querier interface {
 	CloseOpenTariffWindow(ctx context.Context, arg CloseOpenTariffWindowParams) error
 	CompleteCampaign(ctx context.Context, arg CompleteCampaignParams) (Campaign, error)
 	CountContactPromotionalFrequencyInWindow(ctx context.Context, arg CountContactPromotionalFrequencyInWindowParams) (int64, error)
+	CountContactPromotionalFrequencySince(ctx context.Context, arg CountContactPromotionalFrequencySinceParams) (int64, error)
 	// Phase 5A Campaign lifecycle, snapshot materialization, short links, bulk dispatch,
 	// dual DLR reconciliation, and immutable cost ledger queries (SPEC-02, SPEC-04B, INV-001, INV-003).
 	CreateCampaign(ctx context.Context, arg CreateCampaignParams) (Campaign, error)
@@ -124,6 +125,7 @@ type Querier interface {
 	ListOTPTemplates(ctx context.Context, limitCount int32) ([]OtpTemplate, error)
 	ListRunningCampaigns(ctx context.Context, limitCount int32) ([]Campaign, error)
 	ListSMSProvidersFiltered(ctx context.Context, arg ListSMSProvidersFilteredParams) ([]ListSMSProvidersFilteredRow, error)
+	LockContactForDispatch(ctx context.Context, contactID string) (LockContactForDispatchRow, error)
 	MarkCampaignFailed(ctx context.Context, arg MarkCampaignFailedParams) (Campaign, error)
 	MarkContactTelecomBlacklistedFromDLR(ctx context.Context, arg MarkContactTelecomBlacklistedFromDLRParams) error
 	MarkMessageOutboxPublished(ctx context.Context, arg MarkMessageOutboxPublishedParams) error
