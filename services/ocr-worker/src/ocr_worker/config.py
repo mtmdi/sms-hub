@@ -30,6 +30,7 @@ class OcrWorkerConfig:
     vlm_model: str = "qwen2.5vl:7b"
     timeout: int = 180
     bands: int = 6
+    vlm_frequency_penalty: float = 0.15
     max_width: int = 1600
     overlap: float = 0.15
     max_tokens: int = 4096
@@ -66,6 +67,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> OcrWorkerConfig:
         vlm_model=env.get("OCR_VLM_MODEL", "qwen2.5vl:7b"),
         timeout=int(env.get("OCR_VLM_TIMEOUT_SECONDS", "180")),
         bands=int(env.get("OCR_VLM_BAND_COUNT", "6")),
+        vlm_frequency_penalty=float(env.get("OCR_VLM_FREQUENCY_PENALTY", "0.15")),
         max_width=int(env.get("OCR_VLM_MAX_WIDTH", "1600")),
         overlap=float(env.get("OCR_VLM_BAND_OVERLAP_RATIO", "0.15")),
         max_tokens=int(env.get("OCR_VLM_MAX_TOKENS", "4096")),
@@ -82,6 +84,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> OcrWorkerConfig:
 
 
     if not (1 <= config.bands <= 12 and 0 <= config.overlap <= .4
+            and 0 <= config.vlm_frequency_penalty <= 2
             and 640 <= config.max_width <= 4096 and 1 <= config.timeout <= 300 and 128 <= config.max_tokens <= 32768
             and config.vlm_model.strip()):
         raise ValueError("invalid VLM limits")

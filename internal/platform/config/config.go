@@ -58,6 +58,7 @@ type Config struct {
 	OTPAEADKeyID       string
 	AdminJWTSecret     string
 	OTPLookupCapMs     int
+	OCRExtractTimeout  time.Duration
 	Pool               PoolBudgets
 }
 
@@ -96,6 +97,14 @@ func Load(service ServiceName) (Config, error) {
 			AnalyticsMaxConns: int32OrDefault("DB_POOL_ANALYTICS_MAX_CONNS", 12),
 			EdgeMaxConns:      int32OrDefault("DB_POOL_EDGE_MAX_CONNS", 16),
 		},
+	}
+
+	if service == ServiceAPI {
+		minutes, err := strconv.Atoi(envOrDefault("OCR_EXTRACT_TIMEOUT_MINUTES", "60"))
+		if err != nil || minutes < 5 || minutes > 180 {
+			return Config{}, fmt.Errorf("OCR_EXTRACT_TIMEOUT_MINUTES must be an integer from 5 to 180")
+		}
+		cfg.OCRExtractTimeout = time.Duration(minutes) * time.Minute
 	}
 
 	if err := cfg.Validate(); err != nil {

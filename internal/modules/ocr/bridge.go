@@ -154,24 +154,20 @@ func (s Service) dispatch(ctx context.Context, tx pgx.Tx) error {
 
 // The frozen topology has no result queue. Python publishes a private result
 // alongside the image before ACK. Repeated reads cannot undo review edits.
-func (s Service) collect(ctx context.Context, tx pgx.Tx) error {
+func (s Service) collect(ctx context.Context, tx pgx.Tx, timeout time.Duration) error {
 	var id, image, key string
-	var timeout bool
-	e := tx.QueryRow(ctx, `SELECT i.import_batch_id,i.source_image_id,i.object_key,o.published_at<now()-interval '30 minutes'
+	var published, now time.Time
+	e := tx.QueryRow(ctx, `SELECT i.import_batch_id,i.source_image_id,i.object_key,o.published_at,now()
  FROM message_outbox o JOIN import_source_images i ON i.source_image_id=o.reference_id JOIN import_batches b USING(import_batch_id)
  WHERE lane='OCR_EXTRACT' AND o.published_at IS NOT NULL AND b.status='EXTRACTING' AND o.available_at<=now()
  AND NOT EXISTS(SELECT FROM staged_contacts s WHERE s.source_image_id=i.source_image_id)
- ORDER BY o.available_at LIMIT 1 FOR UPDATE OF o,b SKIP LOCKED`).Scan(&id, &image, &key, &timeout)
+ ORDER BY o.available_at LIMIT 1 FOR UPDATE OF o,b SKIP LOCKED`).Scan(&id, &image, &key, &published, &now)
 	if e != nil {
 		return e
 	}
 	data, e := s.Store.Get(ctx, key+".result")
 	if errors.Is(e, storage.Missing) {
-		if timeout {
-			return terminal(ctx, tx, id, "FAILED", "EXTRACT_TIMEOUT")
-		}
-		_, e = tx.Exec(ctx, `UPDATE message_outbox SET available_at=now()+interval '3 seconds' WHERE lane='OCR_EXTRACT' AND reference_id=$1`, image)
-		return e
+		return missingResult(ctx, tx, id, image, now.Sub(published), timeout)
 	}
 	if e != nil {
 		return e
@@ -182,6 +178,19 @@ func (s Service) collect(ctx context.Context, tx pgx.Tx) error {
 	}
 	return ingest(ctx, tx, r)
 }
+
+// Use the database clock for both timestamps, even when API clocks differ.
+func missingResult(ctx context.Context, tx pgx.Tx, id, image string, elapsed, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = time.Hour
+	}
+	if elapsed >= timeout {
+		return terminal(ctx, tx, id, "FAILED", "EXTRACT_TIMEOUT")
+	}
+	_, err := tx.Exec(ctx, `UPDATE message_outbox SET available_at=now()+interval '3 seconds' WHERE lane='OCR_EXTRACT' AND reference_id=$1`, image)
+	return err
+}
+
 func (s Service) purge(ctx context.Context, tx pgx.Tx) error {
 	var key, id, image string
 	e := tx.QueryRow(ctx, `SELECT object_key,import_batch_id,source_image_id FROM import_source_images WHERE purge_after_at<=now() AND purged_at IS NULL ORDER BY purge_after_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&key, &id, &image)
@@ -216,11 +225,14 @@ func (s Service) expire(ctx context.Context, tx pgx.Tx) error {
 	}
 	return terminal(ctx, tx, id, "CANCELLED", "ABANDONED")
 }
-func (s Service) Run(ctx context.Context) {
+func (s Service) Run(ctx context.Context, timeout time.Duration) {
+	collect := func(ctx context.Context, tx pgx.Tx) error {
+		return s.collect(ctx, tx, timeout)
+	}
 	if strings.TrimSpace(s.Broker) == "" {
 		slog.Info("OCR using isolated manifest relay")
 	}
-	for name, run := range map[string]func(context.Context, pgx.Tx) error{"dispatch": s.dispatch, "collect": s.collect, "purge": s.purge, "commit": s.commitNext, "expire": s.expire} {
+	for name, run := range map[string]func(context.Context, pgx.Tx) error{"dispatch": s.dispatch, "collect": collect, "purge": s.purge, "commit": s.commitNext, "expire": s.expire} {
 
 		go func() {
 			for ctx.Err() == nil {

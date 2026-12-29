@@ -3,6 +3,7 @@
 services:
   vlm-bridge:
     image: nginx:alpine
+    restart: unless-stopped
     mem_limit: 64m
     tmpfs: ["/tmp:rw,noexec,nosuid,size=8m,mode=1777"]
     entrypoint: ["/bin/sh", "-ec"]

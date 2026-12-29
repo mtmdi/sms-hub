@@ -137,7 +137,8 @@ def test_length_boundary():
         decode_rows('{"rows":[["cut', ["a"], True)
 
 
-def test_format_fallback():
+@pytest.mark.parametrize("option", ["response_format", "frequency_penalty"])
+def test_format_fallback(option):
     requests = []
 
     class Mock(http.server.BaseHTTPRequestHandler):
@@ -149,7 +150,7 @@ def test_format_fallback():
             first = len(requests) == 1
             self.send_response(400 if first else 200)
             self.end_headers()
-            self.wfile.write(b"unsupported response_format" if first else json.dumps({
+            self.wfile.write(b"unsupported " + option.encode() if first else json.dumps({
                 "choices": [{"finish_reason": "length", "message": {"content": '[[1,0.9],[2,0.8],['}}]
             }).encode())
 
@@ -161,7 +162,11 @@ def test_format_fallback():
             rows = infer(cfg, b"synthetic", ["a"])
             assert len(rows) == 2 and rows[-1]["field_confidence"]["a"] == .70
             assert len(requests) == 2
-            assert requests[0].pop("response_format") == {"type": "json_object"}
+            assert requests[0]["response_format"] == {"type": "json_object"}
+            assert requests[0]["frequency_penalty"] == .15
+            prompt = requests[0]["messages"][1]["content"][0]["text"]
+            assert "k0=a" in prompt and "q=confidence" in prompt and "gutter" in prompt
+            del requests[0][option]
             assert requests[0] == requests[1]
         finally:
             server.shutdown()
@@ -180,6 +185,7 @@ def test_proxy_isolation():
     root = Path(__file__).resolve().parents[3]
     proxy = (root / "docker-compose.ocr-vlm-bridge.yml").read_text()
     assert "proxy_set_header Host 127.0.0.1:11434;" in proxy
+    assert "restart: unless-stopped" in proxy
     assert "proxy_read_timeout 300s;" in proxy
     apps = (root / "docker-compose.apps.yml").read_text()
     worker = apps.split("  ocr-worker:", 1)[1].split("\n\n", 1)[0]
@@ -253,3 +259,73 @@ def test_numeric_overlap(mobile):
     cells[4] = "9120000401"
     merged = merge(band, parse_grid(cells), .15)
     assert len(merged) == 1 and merged[0][1].field_confidence["phone_e164"] == .96
+
+
+def test_sparse_grid_and_quality_slot():
+    rows = decode_rows(json.dumps({"r": [
+        {"mb": "912,000,0401", "gn": "1", "bd": "1374/05/12", "q": .94},
+        {"al": "3"}, {"actlv": "3", "confidence": "92%"},
+    ]}), GRID_KEYS)
+    fields = rows[0]["fields"]
+    assert fields["mblno"] == "9120000401" and fields["sex"] == "1"
+    assert fields["birth_date"] == "1374/05/12" and fields["edu"] is None
+    assert rows[0]["field_confidence"]["edu"] == 0
+    assert rows[0]["field_confidence"]["mblno"] == .94
+    assert rows[1]["fields"]["actlv"] == "3"
+    assert rows[1]["field_confidence"]["actlv"] == .82
+    assert rows[2]["field_confidence"]["actlv"] == .92
+
+
+def test_custom_alias_collisions():
+    from ocr_worker.vlm_extractor import short_keys
+
+    keys = ["mblno", "phone", "mb", "k0", "q", "other"]
+    mapping = short_keys(keys)
+    assert list(mapping.values()) == keys and not set(mapping).intersection(keys)
+    row = dict.fromkeys(mapping, "value")
+    row["q"] = .96
+    decoded = decode_rows(json.dumps([row]), keys)[0]
+    assert decoded["fields"] == dict.fromkeys(keys, "value")
+
+
+def test_quarantine(caplog):
+    bad = [["private"] * n for n in (16, 17, 18)] + ["private", None, {"mb": []}, {}]
+    rows = decode_rows(json.dumps([{"gn": "1"}, *bad, {"gn": "0"}]), GRID_KEYS)
+    assert [r["fields"]["sex"] for r in rows] == ["1", "0"]
+    assert caplog.messages == ["vlm_malformed_row_dropped_count=7"]
+
+
+@pytest.mark.parametrize("retry", [[], [{"mb": "2"}, {"mb": "3"}]])
+def test_loop_retry(monkeypatch, retry):
+    penalties = []
+
+    def request(cfg, jpeg, keys):
+        penalties.append(cfg.vlm_frequency_penalty)
+        rows = [{"mb": "1,234", "q": .98}, {"mb": "1234", "q": .97}] * 5
+        if len(penalties) == 2:
+            rows = retry
+        return {"finish_reason": "length", "message": {"content": json.dumps(rows)}}
+
+    monkeypatch.setattr("ocr_worker.vlm_extractor._request", request)
+    rows = infer(load_config({}), b"synthetic", GRID_KEYS)
+    assert penalties == [.15, .35]
+    assert len(rows) == 2 and rows[-1]["field_confidence"]["mblno"] <= .70
+    assert rows[0]["fields"]["mblno"] == ("2" if retry else "1234")
+    trimmed = decode_rows(json.dumps([{"mb": "1", "q": .98}] * 10 + [{"mb": "2"}]), GRID_KEYS)
+    assert len(trimmed) == 3 and trimmed[1]["field_confidence"]["mblno"] == .70
+
+
+def test_empty_quarantine_retry(monkeypatch):
+    penalties = []
+
+    def request(cfg, jpeg, keys):
+        penalties.append(cfg.vlm_frequency_penalty)
+        return {"message": {"content": "[null]" if len(penalties) == 1 else '[{"gn":"0"}]'}}
+
+    monkeypatch.setattr("ocr_worker.vlm_extractor._request", request)
+    cfg = load_config({"OCR_VLM_FREQUENCY_PENALTY": "1.95"})
+    assert infer(cfg, b"synthetic", GRID_KEYS)[0]["fields"]["sex"] == "0"
+    assert penalties == [1.95, 2.]
+    for invalid in ("nan", "-0.1", "2.1"):
+        with pytest.raises(ValueError):
+            load_config({"OCR_VLM_FREQUENCY_PENALTY": invalid})
