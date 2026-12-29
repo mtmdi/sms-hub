@@ -13,7 +13,7 @@ from ocr_worker.config import load_config, validate_local_vlm_url
 from ocr_worker.engine import payload
 from ocr_worker.ports import OcrImageInput
 from ocr_worker.preprocess import rectify, slice_table_bands
-from ocr_worker.vlm_extractor import LocalVLMExtractor, local_socket, valid
+from ocr_worker.vlm_extractor import LocalVLMExtractor, decode_rows, infer, local_socket, valid
 
 
 @pytest.mark.parametrize("host",["127.0.0.1:11434","localhost","[::1]","vlm-bridge:11434",
@@ -52,7 +52,7 @@ def test_edge_bands(monkeypatch):
     img=screen()
     assert rectify(img,960,1300,True)[0].shape==img.shape
     bands=list(slice_table_bands(img,max_width=640))
-    assert len(bands)==4 and bands[-1][2]==1300
+    assert len(bands)==6 and bands[-1][2]==1300
     for i,(jpg,start,end,_) in enumerate(bands):
         band=cv2.imdecode(np.frombuffer(jpg,np.uint8),0)
         assert band.shape[1]==640 and band[:25,:64].min()<50
@@ -111,3 +111,77 @@ def test_optional_bridge():
     subprocess.run(["docker","compose","--env-file",".env.example","-f","docker-compose.yml",
                     "-f","docker-compose.apps.yml","-f","docker-compose.ocr-vlm-bridge.yml",
                     "config","--quiet"],cwd=root,check=True)
+
+
+@pytest.mark.parametrize("wrapper", [None, "r", "rows", "data"])
+def test_row_shapes(wrapper):
+    rows = [{"row_number": 1, "fields": {"a": 12}, "field_confidence": {"a": .85}},
+            [0, 1.5, .92], ["short"], {"a": "", "b": None}]
+    parsed = decode_rows(json.dumps({wrapper: rows} if wrapper else rows), ["a", "b"])
+    assert parsed[0]["field_confidence"]["a"] == .85
+    assert parsed[1]["fields"] == {"a": "0", "b": "1.5"}
+    assert parsed[1]["field_confidence"] == {"a": .92, "b": .92}
+    assert parsed[2]["fields"] == {"a": "short", "b": None}
+    assert parsed[3]["fields"] == {"a": None, "b": None}
+
+
+def test_length_boundary():
+    text = '{"r":[["a",0.95],["b",0.99],["cut'
+    rows = decode_rows(text, ["a"], truncated=True)
+    assert [r["field_confidence"]["a"] for r in rows] == [.95, .70]
+    assert [r["boundary"] for r in rows] == [False, True]
+    assert len(decode_rows('[{"a":1},{"fields":{"a":', ["a"], True)) == 1
+    with pytest.raises(ValueError):
+        decode_rows(text, ["a"])
+    with pytest.raises(ValueError):
+        decode_rows('{"rows":[["cut', ["a"], True)
+
+
+def test_format_fallback():
+    requests = []
+
+    class Mock(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            first = len(requests) == 1
+            self.send_response(400 if first else 200)
+            self.end_headers()
+            self.wfile.write(b"unsupported response_format" if first else json.dumps({
+                "choices": [{"finish_reason": "length", "message": {"content": '[[1,0.9],[2,0.8],['}}]
+            }).encode())
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Mock) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            cfg = load_config({"OCR_VLM_BASE_URL": f"http://127.0.0.1:{server.server_port}"})
+            rows = infer(cfg, b"synthetic", ["a"])
+            assert len(rows) == 2 and rows[-1]["field_confidence"]["a"] == .70
+            assert len(requests) == 2
+            assert requests[0].pop("response_format") == {"type": "json_object"}
+            assert requests[0] == requests[1]
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_width_and_bands():
+    cfg = load_config({})
+    assert (cfg.max_width, cfg.bands, cfg.timeout, cfg.max_tokens) == (1600, 6, 180, 4096)
+    for width in ("639", "4097"):
+        with pytest.raises(ValueError):
+            load_config({"OCR_VLM_MAX_WIDTH": width})
+
+
+def test_proxy_isolation():
+    root = Path(__file__).resolve().parents[3]
+    proxy = (root / "docker-compose.ocr-vlm-bridge.yml").read_text()
+    assert "proxy_set_header Host 127.0.0.1:11434;" in proxy
+    assert "proxy_read_timeout 300s;" in proxy
+    apps = (root / "docker-compose.apps.yml").read_text()
+    worker = apps.split("  ocr-worker:", 1)[1].split("\n\n", 1)[0]
+    assert not any(line.strip().startswith("SMSHUB_") for line in worker.splitlines())
+    assert worker.split("networks:", 1)[1].strip() == "- ocr_isolated"

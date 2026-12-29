@@ -140,7 +140,7 @@ def deskew(gray):
     return np.vstack((cv2.getRotationMatrix2D((w/2,h/2), angle, 1.), [0,0,1]))
 
 
-def slice_table_bands(gray, count=4, overlap=.15, header_ratio=.06, max_width=2048):
+def slice_table_bands(gray, count=6, overlap=.15, header_ratio=.06, max_width=1600):
     h,w = gray.shape
     flat, inverse = rectify(gray, w, h, True)
     flat = cv2.createCLAHE(1.5, (8,8)).apply(flat)

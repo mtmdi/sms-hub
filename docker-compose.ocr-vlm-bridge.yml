@@ -2,8 +2,41 @@
 # No host ports published. Restrict the uplink to the tunnel with host firewall rules.
 services:
   vlm-bridge:
-    image: alpine/socat:1.8.0.1
-    command: ["TCP4-LISTEN:11434,reuseaddr,fork", "TCP4:host.docker.internal:11434"]
+    image: nginx:alpine
+    mem_limit: 64m
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=8m,mode=1777"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cat >/tmp/nginx.conf <<'EOF'
+        pid /tmp/nginx.pid;
+        error_log stderr crit;
+        events {}
+        http {
+          access_log off;
+          client_body_temp_path /tmp/body;
+          proxy_temp_path /tmp/proxy;
+          fastcgi_temp_path /tmp/fastcgi;
+          uwsgi_temp_path /tmp/uwsgi;
+          scgi_temp_path /tmp/scgi;
+          server {
+            listen 11434;
+            client_max_body_size 20m;
+            location / {
+              proxy_pass http://host.docker.internal:11434;
+              proxy_http_version 1.1;
+              proxy_set_header Host 127.0.0.1:11434;
+              proxy_set_header Connection "";
+              proxy_request_buffering off;
+              proxy_buffering off;
+              proxy_connect_timeout 10s;
+              proxy_send_timeout 300s;
+              proxy_read_timeout 300s;
+            }
+          }
+        }
+        EOF
+        exec nginx -c /tmp/nginx.conf -g 'daemon off;'
     extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [ocr_isolated, vlm_uplink]
     user: "65534:65534"

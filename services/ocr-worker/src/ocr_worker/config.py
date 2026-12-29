@@ -28,8 +28,9 @@ class OcrWorkerConfig:
     backend: str = "tesseract"
     vlm_base_url: str = "http://vlm-bridge:11434/v1"
     vlm_model: str = "qwen2.5vl:7b"
-    timeout: int = 120
-    bands: int = 4
+    timeout: int = 180
+    bands: int = 6
+    max_width: int = 1600
     overlap: float = 0.15
     max_tokens: int = 4096
     timezone: str = "Asia/Tehran"
@@ -63,8 +64,9 @@ def load_config(environ: Mapping[str, str] | None = None) -> OcrWorkerConfig:
     config = OcrWorkerConfig(
         backend=backend, vlm_base_url=url,
         vlm_model=env.get("OCR_VLM_MODEL", "qwen2.5vl:7b"),
-        timeout=int(env.get("OCR_VLM_TIMEOUT_SECONDS", "120")),
-        bands=int(env.get("OCR_VLM_BAND_COUNT", "4")),
+        timeout=int(env.get("OCR_VLM_TIMEOUT_SECONDS", "180")),
+        bands=int(env.get("OCR_VLM_BAND_COUNT", "6")),
+        max_width=int(env.get("OCR_VLM_MAX_WIDTH", "1600")),
         overlap=float(env.get("OCR_VLM_BAND_OVERLAP_RATIO", "0.15")),
         max_tokens=int(env.get("OCR_VLM_MAX_TOKENS", "4096")),
         extractor_profile=profile,
@@ -80,7 +82,7 @@ def load_config(environ: Mapping[str, str] | None = None) -> OcrWorkerConfig:
 
 
     if not (1 <= config.bands <= 12 and 0 <= config.overlap <= .4
-            and 1 <= config.timeout <= 300 and 128 <= config.max_tokens <= 32768
+            and 640 <= config.max_width <= 4096 and 1 <= config.timeout <= 300 and 128 <= config.max_tokens <= 32768
             and config.vlm_model.strip()):
         raise ValueError("invalid VLM limits")
     return config
