@@ -66,9 +66,10 @@ def rectify(gray, width, height, strict):
                 src = np.float32(xy[order])
                 break
     if src is None:
-        if strict or abs(w/h - width/height) > .02*width/height:
-            raise QualityError("TABLE_BOUNDS")
-        src = np.float32([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]])
+        matrix = deskew(gray)
+        scale = np.diag([width/w, height/h, 1.])
+        warp = scale @ matrix
+        return cv2.warpPerspective(gray, warp, (width,height), borderMode=cv2.BORDER_REPLICATE), np.linalg.inv(warp)
     dst = np.float32([[0, 0], [width-1, 0], [width-1, height-1], [0, height-1]])
     matrix = cv2.getPerspectiveTransform(src, dst)
     return cv2.warpPerspective(gray, matrix, (width, height)), np.linalg.inv(matrix)
@@ -126,3 +127,34 @@ def segment(gray, layout, grid):
                 cell = 255-cell
             cells[col["column_key"]] = (cell, dict(x=x, y=y, width=bw, height=bh))
         yield cells
+
+
+def deskew(gray):
+    h,w = gray.shape
+    segments = cv2.HoughLinesP(cv2.Canny(gray, 50, 150), 1, np.pi/720,
+                               60, minLineLength=w//4, maxLineGap=20)
+    angles = [] if segments is None else [
+        np.degrees(np.arctan2(y2-y1,x2-x1)) for x1,y1,x2,y2 in segments[:,0]
+        if x2>x1 and abs(y2-y1)<.2*(x2-x1)]
+    angle = float(np.clip(np.median(angles), -6, 6)) if angles else 0.
+    return np.vstack((cv2.getRotationMatrix2D((w/2,h/2), angle, 1.), [0,0,1]))
+
+
+def slice_table_bands(gray, count=4, overlap=.15, header_ratio=.06, max_width=2048):
+    h,w = gray.shape
+    flat, inverse = rectify(gray, w, h, True)
+    flat = cv2.createCLAHE(1.5, (8,8)).apply(flat)
+    flat = cv2.addWeighted(flat, 1.2, cv2.GaussianBlur(flat,(3,3),0), -.2, 0)
+    top = round(h*header_ratio)
+    step = (h-top)/count
+    margin = round(step*overlap/2)
+    for i in range(count):
+        start = max(top, top+round(i*step)-margin)
+        end = min(h, top+round((i+1)*step)+margin)
+        band = np.vstack((flat[:top], np.full((2,w), 100, np.uint8), flat[start:end]))
+        if w > max_width:
+            band = cv2.resize(band, (max_width,round(len(band)*max_width/w)), interpolation=cv2.INTER_AREA)
+        ok, data = cv2.imencode(".jpg", band, [cv2.IMWRITE_JPEG_QUALITY,92])
+        if not ok:
+            raise QualityError("ENCODE")
+        yield data.tobytes(), start, end, inverse

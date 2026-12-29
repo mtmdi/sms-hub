@@ -1,0 +1,16 @@
+# Optional development overlay. The host tunnel must listen on the host gateway.
+# No host ports published. Restrict the uplink to the tunnel with host firewall rules.
+services:
+  vlm-bridge:
+    image: alpine/socat:1.8.0.1
+    command: ["TCP4-LISTEN:11434,reuseaddr,fork", "TCP4:host.docker.internal:11434"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [ocr_isolated, vlm_uplink]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 32
+networks:
+  vlm_uplink:
+    driver: bridge
