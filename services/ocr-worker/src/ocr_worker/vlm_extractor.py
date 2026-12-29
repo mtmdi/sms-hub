@@ -3,6 +3,7 @@ import base64
 from dataclasses import replace
 import http.client
 import json
+import logging
 import math
 import re
 import socket
@@ -56,6 +57,37 @@ def complete_prefix(text):
     return rows
 
 
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
+_LOG = logging.getLogger(__name__)
+
+
+def _parse_confidence(value):
+    """Accept ratios and percentage points without exposing rejected model data."""
+    if isinstance(value, str):
+        value = value.translate(_DIGITS).strip().removesuffix("%").strip()
+    if type(value) in (str, int, float):
+        try:
+            score = float(value)
+        except (ValueError, OverflowError):
+            pass
+        else:
+            if math.isfinite(score) and 0 <= score <= 100:
+                return score if score <= 1 else score / 100
+    _LOG.warning("vlm_confidence_fallback_count=1")
+    return .75
+
+
+def _strip_numeric_separators(value):
+    """Only normalize digit-only cells, preserving date punctuation and free text."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    digits = text.translate(_DIGITS)
+    if re.fullmatch(r"\+?\s*[0-9](?:[0-9,٬،\s]*[0-9])?", digits):
+        return re.sub(r"[,٬،\s]", "", digits)
+    return text or None
+
+
 def decode_rows(content, keys, truncated=False):
     text = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", content.strip(), flags=re.I)
     try:
@@ -71,13 +103,19 @@ def decode_rows(content, keys, truncated=False):
     result = []
     for index, row in enumerate(rows):
         if isinstance(row, list) and row and len(row) <= len(keys)+1:
-            confidence = row[-1] if len(row) > len(keys) else 0
+            confidence = .82 if len(row) == len(keys) else 0
+            if len(row) > len(keys):
+                confidence = row[-1]
             row = {"fields": dict(zip(keys, row)), "conf": confidence}
         if not isinstance(row, dict):
             raise ValueError("invalid row")
         fields = row.get("fields", row)
         scores = row.get("field_confidence", {})
-        if not isinstance(fields, dict) or not isinstance(scores, dict) or not fields.keys() & set(keys):
+        base = _parse_confidence(row.get("conf", 0))
+        if not isinstance(scores, dict):
+            base = _parse_confidence(None)
+            scores = {}
+        if not isinstance(fields, dict) or not fields.keys() & set(keys):
             raise ValueError("invalid columns")
         values, calibrated = {}, {}
         boundary = truncated and index == len(rows)-1
@@ -86,12 +124,10 @@ def decode_rows(content, keys, truncated=False):
             if type(cell) not in (str, int, float, type(None)) or (
                     isinstance(cell, float) and not math.isfinite(cell)):
                 raise ValueError("invalid cell")
-            values[key] = (str(cell).strip() or None) if cell is not None else None
-            score = float(scores.get(key, row.get("conf", 0)) or 0)
-            if not 0 <= score <= 1:
-                raise ValueError("invalid confidence")
+            values[key] = _strip_numeric_separators(cell)
+            score = _parse_confidence(scores[key]) if key in scores else base
             calibrated[key] = min(score, .70 if boundary else 1.) if values[key] else 0.
-        result.append(dict(row_number=row.get("row_number"), fields=values,
+        result.append(dict(row_number=_strip_numeric_separators(row.get("row_number")), fields=values,
                            field_confidence=calibrated, boundary=boundary))
     return result
 
@@ -101,7 +137,9 @@ def infer(cfg, jpeg, keys):
               "headers, toolbar and row-number gutter. Preserve exact digits and Persian "
               "text as strings. Use null for blank, clipped or unreadable cells. "
               'Return only {"r":[[col0,...,colN-1,conf],...]}. No field keys. '
-              "Each row ends with one numeric confidence from 0 to 1. "
+              f"Each array MUST contain exactly {len(keys)} cell strings or nulls, "
+              "numbers without thousands commas, followed by one decimal confidence "
+              "from 0.0 to 1.0 (e.g. 0.95, not 95). "
               "Column order: " + ", ".join(keys))
     body = dict(model=cfg.vlm_model, temperature=0.0, max_tokens=cfg.max_tokens,
                 response_format={"type":"json_object"},
@@ -199,11 +237,8 @@ class LocalVLMExtractor:
                 value = fields[k]
                 if value is not None and (not isinstance(value,(str,int)) or len(str(value))>256):
                     raise ValueError("invalid field")
-                if value is not None:
-                    value = str(value)
-                score = float(scores.get(k,0))
-                if not 0 <= score <= 1:
-                    raise ValueError("invalid confidence")
+                value = _strip_numeric_separators(value)
+                score = _parse_confidence(scores.get(k, 0)) if value else 0.
                 row.values[target] = value
                 row.field_confidence[target] = score if valid(target,value) else min(score,.75)
                 l,r = col["x1"]*scale,col["x2"]*scale
