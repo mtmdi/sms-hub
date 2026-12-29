@@ -183,5 +183,5 @@ def test_proxy_isolation():
     assert "proxy_read_timeout 300s;" in proxy
     apps = (root / "docker-compose.apps.yml").read_text()
     worker = apps.split("  ocr-worker:", 1)[1].split("\n\n", 1)[0]
-    assert "SMSHUB_DB_" not in worker
+    assert not any(line.strip().startswith("SMSHUB_") for line in worker.splitlines())
     assert worker.split("networks:", 1)[1].strip() == "- ocr_isolated"
