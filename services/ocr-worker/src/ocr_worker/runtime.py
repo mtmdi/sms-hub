@@ -128,6 +128,11 @@ def run(cfg, stop, log):
         raise ValueError("invalid OCR isolation boundary")
     logging.getLogger("pika").setLevel(logging.CRITICAL)
     logging.getLogger("urllib3").setLevel(logging.CRITICAL)
+    factory = LocalExtractor
+    if cfg.backend == "local_vlm":
+        from .vlm_extractor import LocalVLMExtractor
+        from functools import partial
+        factory = partial(LocalVLMExtractor, cfg=cfg)
     client = Minio(cfg.minio_endpoint, cfg.minio_access_key, cfg.minio_secret_key,
                    secure=False, region="us-east-1")
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -143,7 +148,7 @@ def run(cfg, stop, log):
                         if delivery is None:
                             conn.sleep(1)
                             continue
-                        future = pool.submit(process, client, body)
+                        future = pool.submit(process, client, body, factory)
                         while not future.done():
                             conn.process_data_events(time_limit=.2)
                         settle(channel, delivery, future)
