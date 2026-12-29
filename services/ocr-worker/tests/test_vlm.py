@@ -1,0 +1,113 @@
+import http.server
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import threading
+
+import cv2
+import numpy as np
+import pytest
+
+from ocr_worker.config import load_config, validate_local_vlm_url
+from ocr_worker.engine import payload
+from ocr_worker.ports import OcrImageInput
+from ocr_worker.preprocess import rectify, slice_table_bands
+from ocr_worker.vlm_extractor import LocalVLMExtractor, local_socket, valid
+
+
+@pytest.mark.parametrize("host",["127.0.0.1:11434","localhost","[::1]","vlm-bridge:11434",
+                                 "host.docker.internal:11434","192.168.1.50:8000","172.16.4.1","10.0.0.1"])
+def test_local(host):
+    url = f"http://{host}/v1"
+    assert validate_local_vlm_url(url)==url
+
+
+@pytest.mark.parametrize("url",["https://api.openai.com/v1","https://generativelanguage.googleapis.com",
+                                "http://1.1.1.1:11434/v1","ftp://localhost:11434","http://localhost@evil",
+                                "http://169.254.169.254","http://0x08080808","http://[::ffff:808:808]"])
+def test_refuse(url):
+    with pytest.raises(ValueError):
+        load_config({"OCR_EXTRACTOR_BACKEND":"local_vlm","OCR_VLM_BASE_URL":url})
+
+
+def test_resolved_guard(monkeypatch):
+    monkeypatch.setattr("socket.getaddrinfo", lambda *a,**k:[(2,1,6,"",("8.8.8.8",80))])
+    with pytest.raises(ValueError):
+        local_socket(("ollama",80),1)
+
+
+def screen():
+    img = np.full((1300,960),245,np.uint8)
+    for i in range(52):
+        cv2.line(img,(0,24*i+50),(959,24*i+50),0,1)
+    for x in range(0,960,80):
+        cv2.line(img,(x,0),(x,1299),0,1)
+    cv2.putText(img,"MBLNO",(10,28),0,.7,0,2)
+    return img
+
+
+def test_edge_bands(monkeypatch):
+    monkeypatch.setattr(cv2,"findContours",lambda *args:([],None))
+    img=screen()
+    assert rectify(img,960,1300,True)[0].shape==img.shape
+    bands=list(slice_table_bands(img,max_width=640))
+    assert len(bands)==4 and bands[-1][2]==1300
+    for i,(jpg,start,end,_) in enumerate(bands):
+        band=cv2.imdecode(np.frombuffer(jpg,np.uint8),0)
+        assert band.shape[1]==640 and band[:25,:64].min()<50
+        if i:
+            assert start<bands[i-1][2]
+
+
+def test_loopback(caplog):
+    phone="09"+"0"*9
+    name="نام ساختگی"
+    def row(n,v):
+        return dict(row_number=n,fields=dict(mobile=v,name=name,city="کیش"),
+                    field_confidence=dict(mobile=.98,name=.95,city=.91))
+    replies=["invalid", "```json\n"+json.dumps({"rows":[row(1,phone),row(2,"123")]})+"\n```",
+             json.dumps({"rows":[row(2,phone),row(3,None)]})]
+    class Mock(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args):
+            pass
+
+        def do_POST(self):
+            body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert self.path=="/v1/chat/completions" and body["temperature"]==0
+            assert "data:image/jpeg;base64," in json.dumps(body)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"choices":[{"message":{"content":replies.pop(0)}}]}).encode())
+
+    server=http.server.HTTPServer(("127.0.0.1",0),Mock)
+    thread=threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        cfg=load_config({"OCR_VLM_BASE_URL":f"http://127.0.0.1:{server.server_port}",
+                         "OCR_EXTRACTOR_BACKEND":"local_vlm","OCR_VLM_BAND_COUNT":"2"})
+        job=dict(template_key="custom",layout=dict(reference_width=960,columns=[
+            dict(column_key=k,x1=i*320,x2=(i+1)*320) for i,k in enumerate(["mobile","name","city"])]),
+            field_mapping=dict(mobile=dict(target="phone_e164"),name=dict(target="first_name"),
+                               city=dict(target="city_id")))
+        image=OcrImageInput("batch","img","key","image/png",image_bytes=cv2.imencode(".png",screen())[1].tobytes())
+        rows=payload(LocalVLMExtractor(job,cfg).extract(image))["rows"]
+        assert [r["source_row_index"] for r in rows]==[0,1,2] and not replies
+        assert rows[1]["raw_phone"]==phone and rows[1]["field_confidence"]["phone_e164"]<=.75
+        assert rows[0]["raw_first_name"]==name and rows[0]["raw_city"]=="کیش"
+        assert rows[2]["raw_phone"] is None and rows[0]["source_regions"]["phone_e164"]["width"]>0
+        assert phone not in caplog.text and name not in caplog.text
+        assert not valid("custom.national_code","۱۲۳")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_optional_bridge():
+    if not shutil.which("docker"):
+        pytest.skip("Compose CLI available on CI")
+    root=Path(__file__).resolve().parents[3]
+    subprocess.run(["docker","compose","--env-file",".env.example","-f","docker-compose.yml",
+                    "-f","docker-compose.apps.yml","-f","docker-compose.ocr-vlm-bridge.yml",
+                    "config","--quiet"],cwd=root,check=True)
