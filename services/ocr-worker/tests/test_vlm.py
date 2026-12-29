@@ -185,3 +185,71 @@ def test_proxy_isolation():
     worker = apps.split("  ocr-worker:", 1)[1].split("\n\n", 1)[0]
     assert not any(line.strip().startswith("SMSHUB_") for line in worker.splitlines())
     assert worker.split("networks:", 1)[1].strip() == "- ocr_isolated"
+
+
+GRID_KEYS = ["national_code", "jbcd", "sex", "edu", "mblno", "pstcd", "tel",
+             "birth_date", "branch_code", "bthcty", "trnsct", "actlv"]
+
+
+@pytest.mark.parametrize("tail, expected", [
+    (0, 0), (1, 1), ("0.92", .92), ("95", .95), ("100", 1), ("88%", .88),
+    (92, .92), ("۰.۹۰", .90), (" ٩٩ % ", .99), (87.5, .875),
+])
+def test_grid_confidence(tail, expected):
+    row = decode_rows(json.dumps({"r": [["1"] * 12 + [tail]]}), GRID_KEYS)[0]
+    assert row["field_confidence"] == dict.fromkeys(GRID_KEYS, expected)
+
+
+@pytest.mark.parametrize("tail", ["105", "-5", "extra_text", "NaN", "inf", None, True, {}])
+def test_invalid_tail_is_reviewable(tail, caplog):
+    rows = decode_rows(json.dumps([["private_cell"] * 12 + [tail], ["2"] * 12 + [.93]]), GRID_KEYS)
+    assert rows[0]["field_confidence"] == dict.fromkeys(GRID_KEYS, .75)
+    assert rows[1]["field_confidence"]["sex"] == .93
+    assert caplog.messages == ["vlm_confidence_fallback_count=1"]
+    assert "private_cell" not in caplog.text and str(tail) not in caplog.text
+
+
+def parse_grid(cells):
+    cols = [dict(column_key=k, x1=i*10, x2=i*10+10) for i, k in enumerate(GRID_KEYS)]
+    targets = {"mblno": "phone_e164", "national_code": "custom.national_code"}
+    job = dict(template_key="DBEAVER_GRID_12COL", layout=dict(reference_width=120),
+               field_mapping={k: dict(target=targets.get(k, k)) for k in GRID_KEYS})
+    raw = decode_rows(json.dumps([cells]), GRID_KEYS)
+    return LocalVLMExtractor(job, load_config({})).parse(raw, cols, (40, 120), 0, 40, np.eye(3))
+
+
+def test_omitted_tail_and_syntax_caps():
+    cells = ["123", "", None, 0, "90,123,456"] + ["1"] * 7
+    scores = parse_grid(cells)[0][1].field_confidence
+    assert scores["jbcd"] == scores["sex"] == 0
+    assert scores["edu"] == scores["actlv"] == .82
+    assert scores["phone_e164"] == scores["custom.national_code"] == .75
+
+
+def test_legacy_scores_and_text():
+    fields = {"name": "علی، رضا", "city": "بندر عباس", "birth_date": "1374/05/12",
+              "date": "1374-05-12", "note": "تست ۱،۲"}
+    scores = dict(zip(fields, ["95%", "۹۰", "bad", .85, "0.9"]))
+    row = decode_rows(json.dumps([dict(fields=fields, field_confidence=scores,
+                                       row_number="۱٬۲۳۴")]), list(fields))[0]
+    assert row["fields"] == fields and row["row_number"] == "1234"
+    assert list(row["field_confidence"].values()) == [.95, .90, .75, .85, .90]
+
+
+@pytest.mark.parametrize("mobile", ["912,000,0401", "۹۱۲٬۰۰۰٬۰۴۰۱", "٩١٢، ٠٠٠،٠٤٠١"])
+def test_numeric_overlap(mobile):
+    from ocr_worker.vlm_extractor import merge
+
+    cells = ["001,234,5678", "0", "1", "1", mobile, None, None, "1374/05/12",
+             "1,374", "1,234", "۱،۲۳۴", "1", .96]
+    band = parse_grid(cells)
+    row = band[0][1]
+    assert row.values["phone_e164"] == "9120000401"
+    assert row.values["custom.national_code"] == "0012345678"
+    assert row.values["bthcty"] == row.values["trnsct"] == "1234"
+    assert row.values["birth_date"] == "1374/05/12" and row.values["branch_code"] == "1374"
+    assert row.field_confidence["phone_e164"] == row.field_confidence["custom.national_code"] == .96
+    cells[0] = None  # Force overlap matching by phone alone.
+    cells[4] = "9120000401"
+    merged = merge(band, parse_grid(cells), .15)
+    assert len(merged) == 1 and merged[0][1].field_confidence["phone_e164"] == .96
