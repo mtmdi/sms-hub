@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
+	"github.com/mtmdi/sms-hub/internal/platform/config"
 	"github.com/mtmdi/sms-hub/internal/ports"
 	"mime/multipart"
 	"net/http/httptest"
@@ -219,5 +222,57 @@ func TestDisposableOCR(t *testing.T) {
 				t.Fatal(e, state, policy)
 			}
 		})
+	}
+}
+
+type timeoutTx struct {
+	pgx.Tx
+	statements []string
+	args       [][]any
+}
+
+func (tx *timeoutTx) Exec(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	tx.statements = append(tx.statements, query)
+	tx.args = append(tx.args, args)
+	return pgconn.NewCommandTag("UPDATE 1"), nil
+}
+
+func TestExtractTimeout(t *testing.T) {
+	const key = "OCR_EXTRACT_TIMEOUT_MINUTES"
+	for _, bad := range []string{"4", "181", "abc"} {
+		t.Setenv(key, bad)
+		if _, err := config.Load(config.ServiceAPI); err == nil || !strings.Contains(err.Error(), key) {
+			t.Fatalf("expected configuration error for %q", bad)
+		}
+	}
+	t.Setenv(key, "")
+	cfg, err := config.Load(config.ServiceAPI)
+	if err != nil || cfg.OCRExtractTimeout != time.Hour {
+		t.Fatal("default timeout", err)
+	}
+	t.Setenv(key, "90")
+	cfg, err = config.Load(config.ServiceAPI)
+	if err != nil || cfg.OCRExtractTimeout != 90*time.Minute {
+		t.Fatal("custom timeout", err)
+	}
+	for _, tc := range []struct {
+		limit, elapsed time.Duration
+		expired        bool
+	}{
+		{cfg.OCRExtractTimeout, 89 * time.Minute, false},
+		{cfg.OCRExtractTimeout, 91 * time.Minute, true},
+		{0, 59 * time.Minute, false}, {0, time.Hour, true},
+	} {
+		tx := new(timeoutTx)
+		if err := missingResult(context.Background(), tx, "batch", "image", tc.elapsed, tc.limit); err != nil {
+			t.Fatal(err)
+		}
+		if tc.expired {
+			if len(tx.args) != 2 || tx.args[0][1] != "FAILED" || tx.args[0][2] != "EXTRACT_TIMEOUT" || !strings.Contains(tx.statements[1], "purge_after_at") {
+				t.Fatal("expected timeout and purge", tx.statements)
+			}
+		} else if len(tx.args) != 1 || !strings.Contains(tx.statements[0], "UPDATE message_outbox") {
+			t.Fatal("expected reschedule", tx.statements)
+		}
 	}
 }

@@ -139,7 +139,7 @@ func main() {
 	crm.RegisterRoutes(router, crmSvc, bearerMW)
 	ocrService := ocr.Service{Pool: pool, Store: storage.Client{Endpoint: cfg.MinIOEndpoint, Access: cfg.MinIOAccessKey, Secret: cfg.MinIOSecretKey}, Broker: os.Getenv("RABBITMQ_OCR_URL")}
 	ocr.RegisterRoutes(router, ocrService, []byte(cfg.AdminJWTSecret), bearerMW)
-	ocrService.Run(ctx)
+	ocrService.Run(ctx, cfg.OCRExtractTimeout)
 	otp.RegisterOTPRoutes(router, otpSvc, apiKeyMW)
 	otp.RegisterAdminOTPRoutes(router, otpSvc, bearerMW)
 
