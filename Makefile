@@ -128,7 +128,9 @@ test-otp:
 	"$(GO)" test -race -count=1 -v ./internal/adapters/sms/... ./internal/modules/auth/... ./internal/modules/otp/... ./internal/platform/...
 
 test-ocr:
-	"$(PYTHON)" -m unittest discover -s services/ocr-worker/tests -p "test_*.py" -v
+	@deps=$$("$(GO)" list -f '{{join .Deps "\n"}}' ./cmd/redirector) || exit 1; if printf '%s\n' "$$deps" | grep -E '/internal/modules/(ocr|crm|otp|campaigns|auth|analytics)(/|$$)'; then exit 1; fi
+	"$(GO)" test -race -count=1 -v ./internal/modules/ocr/... ./internal/platform/storage/...
+	"$(PYTHON)" -m pytest -q services/ocr-worker/tests
 
 build-web:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
