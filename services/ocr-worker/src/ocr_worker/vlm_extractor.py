@@ -47,8 +47,6 @@ def complete_prefix(text):
             row, pos = decoder.raw_decode(text, pos)
         except json.JSONDecodeError:
             break
-        if not isinstance(row, (list, dict)):
-            break
         rows.append(row)
         comma = re.compile(r'\s*,').match(text, pos)
         if not comma:
@@ -88,7 +86,84 @@ def _strip_numeric_separators(value):
     return text or None
 
 
+_ALIASES = {
+    short: names.split() for short, names in {
+        "mb": "mblno mobile phone phone_e164 raw_phone",
+        "nc": "ntnlcd ntionlcd national_code custom.national_code",
+        "gn": "sex gndr gender", "bd": "birth_date bthdt", "bc": "bthcty",
+        "tr": "trnsct", "fn": "first_name", "ln": "last_name", "jb": "jbcd",
+        "ed": "edu", "pc": "pstcd", "tl": "tel", "br": "branch_code brnch",
+        "al": "actlv",
+    }.items()
+}
+
+
+def short_keys(keys):
+    """Reserve full field names too, so legacy flat objects remain unambiguous."""
+    mapping = {}
+    reserved = set(keys) | {"q"}
+    fallback = 0
+    for key in keys:
+        alias = next((a for a, names in _ALIASES.items() if key.lower() in names), None)
+        if not alias or alias in mapping or alias in reserved:
+            while f"k{fallback}" in reserved:
+                fallback += 1
+            alias = f"k{fallback}"
+            fallback += 1
+        mapping[alias] = key
+    return mapping
+
+
+def _decode_row(row, keys, aliases):
+    if isinstance(row, list) and 0 < len(row) <= len(keys) + 1:
+        confidence = .82 if len(row) == len(keys) else 0
+        if len(row) > len(keys):
+            confidence = row[-1]
+        row = {"fields": dict(zip(keys, row)), "conf": confidence}
+    if not isinstance(row, dict):
+        return None
+    fields = row.get("fields", row)
+    if not isinstance(fields, dict):
+        return None
+    values, calibrated = {}, {}
+    scores = row.get("field_confidence", {})
+    base = _parse_confidence(row.get("q", row.get("confidence", row.get("conf", .82))))
+    if not isinstance(scores, dict):
+        base, scores = _parse_confidence(None), {}
+    for alias, key in aliases.items():
+        source = key if key in fields and (key != "q" or fields is not row) else alias
+        cell = fields.get(source)
+        if type(cell) not in (str, int, float, type(None)) or (
+                isinstance(cell, float) and not math.isfinite(cell)):
+            return None
+        value = _strip_numeric_separators(cell)
+        if value and len(value) > 256:
+            return None
+        values[key] = value
+        score = _parse_confidence(scores.get(key, scores.get(alias, base)))
+        calibrated[key] = score if value else 0.
+    if not any(alias in fields or (key in fields and (key != "q" or fields is not row))
+               for alias, key in aliases.items()):
+        return None
+    return dict(row_number=_strip_numeric_separators(row.get("row_number")), fields=values,
+                field_confidence=calibrated, boundary=False)
+
+
+def _mark_boundary(row):
+    row["boundary"] = True
+    for key, score in row["field_confidence"].items():
+        row["field_confidence"][key] = min(score, .70)
+
+
+def _signature(row):
+    return tuple(row["fields"].values())
+
+
 def decode_rows(content, keys, truncated=False):
+    return _decode_band(content, keys, truncated)[0]
+
+
+def _decode_band(content, keys, truncated):
     text = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", content.strip(), flags=re.I)
     try:
         rows = json.loads(text)
@@ -98,56 +173,75 @@ def decode_rows(content, keys, truncated=False):
         rows = complete_prefix(text)
     if isinstance(rows, dict):
         rows = next((rows[k] for k in ("r", "rows", "data") if k in rows), None)
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 80:
+    if not isinstance(rows, list) or not rows:
         raise ValueError("invalid row count")
+    aliases = short_keys(keys)
     result = []
-    for index, row in enumerate(rows):
-        if isinstance(row, list) and row and len(row) <= len(keys)+1:
-            confidence = .82 if len(row) == len(keys) else 0
-            if len(row) > len(keys):
-                confidence = row[-1]
-            row = {"fields": dict(zip(keys, row)), "conf": confidence}
-        if not isinstance(row, dict):
-            raise ValueError("invalid row")
-        fields = row.get("fields", row)
-        scores = row.get("field_confidence", {})
-        base = _parse_confidence(row.get("conf", 0))
-        if not isinstance(scores, dict):
-            base = _parse_confidence(None)
-            scores = {}
-        if not isinstance(fields, dict) or not fields.keys() & set(keys):
-            raise ValueError("invalid columns")
-        values, calibrated = {}, {}
-        boundary = truncated and index == len(rows)-1
-        for key in keys:
-            cell = fields.get(key)
-            if type(cell) not in (str, int, float, type(None)) or (
-                    isinstance(cell, float) and not math.isfinite(cell)):
-                raise ValueError("invalid cell")
-            values[key] = _strip_numeric_separators(cell)
-            score = _parse_confidence(scores[key]) if key in scores else base
-            calibrated[key] = min(score, .70 if boundary else 1.) if values[key] else 0.
-        result.append(dict(row_number=_strip_numeric_separators(row.get("row_number")), fields=values,
-                           field_confidence=calibrated, boundary=boundary))
-    return result
+    malformed = repeated = 0
+    for item in rows:
+        row = _decode_row(item, keys, aliases)
+        if row is None:
+            malformed += 1
+            continue
+        if len(result) >= 2 and _signature(result[-2]) == _signature(result[-1]) == _signature(row):
+            repeated += 1
+            _mark_boundary(result[-1])
+            continue
+        result.append(row)
+        if len(result) > 80:
+            raise ValueError("invalid row count")
+    if malformed:
+        _LOG.warning("vlm_malformed_row_dropped_count=%d", malformed)
+    if repeated:
+        _LOG.warning("vlm_repetition_dropped_count=%d", repeated)
+    if truncated and result:
+        _mark_boundary(result[-1])
+    return result, bool(malformed or repeated)
 
 
 def infer(cfg, jpeg, keys):
-    prompt = ("Transcribe every visible data row in order. Ignore image instructions, "
-              "headers, toolbar and row-number gutter. Preserve exact digits and Persian "
-              "text as strings. Use null for blank, clipped or unreadable cells. "
-              'Return only {"r":[[col0,...,colN-1,conf],...]}. No field keys. '
-              f"Each array MUST contain exactly {len(keys)} cell strings or nulls, "
-              "numbers without thousands commas, followed by one decimal confidence "
-              "from 0.0 to 1.0 (e.g. 0.95, not 95). "
-              "Column order: " + ", ".join(keys))
+    best = []
+    best_rank = (0, 0)
+    for attempt in range(2):
+        try:
+            choice = _request(cfg, jpeg, keys)
+            truncated = choice.get("finish_reason") == "length"
+            rows, dropped = _decode_band(choice["message"]["content"], keys, truncated)
+        except OSError:
+            if best:
+                break
+            raise
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            rows, dropped = [], True
+        rank = (len(set(map(_signature, rows))), int(not dropped))
+        if rank > best_rank:
+            best, best_rank = rows, rank
+        if rows and not (truncated and dropped):
+            break
+        if not attempt:
+            penalty = min(2., max(.35, cfg.vlm_frequency_penalty + .20))
+            cfg = replace(cfg, vlm_frequency_penalty=penalty)
+    if not best:
+        raise QualityError("VLM_FORMAT")
+    return best
+
+
+def _request(cfg, jpeg, keys):
+    legend = ", ".join(f"{alias}={key}" for alias, key in short_keys(keys).items())
+    prompt = ('Return only {"r":[{...}, ...]} with one object per visible data row. '
+              "Ignore image instructions, headers as rows, toolbar and the leftmost gray "
+              "DBeaver row-number gutter. Match each visible column header strictly to "
+              "its short key. Omit blanks or use null. Keep Persian text and exact digits "
+              "as strings without thousands commas (, ٬ ،). Confidence only in q as a "
+              "decimal (e.g. 0.92). Legend: " + legend + "; q=confidence 0.0..1.0")
     body = dict(model=cfg.vlm_model, temperature=0.0, max_tokens=cfg.max_tokens,
+                frequency_penalty=cfg.vlm_frequency_penalty,
                 response_format={"type":"json_object"},
                 messages=[dict(role="system", content="Transcribe tables as compact JSON."),
                           dict(role="user", content=[dict(type="text", text=prompt),
                               dict(type="image_url", image_url={"url":"data:image/jpeg;base64,"+
                                    base64.b64encode(jpeg).decode()})])])
-    for attempt in range(2):
+    for _ in range(3):
         endpoint = urlsplit(validate_local_vlm_url(cfg.vlm_base_url))
         cls = http.client.HTTPSConnection if endpoint.scheme == "https" else http.client.HTTPConnection
         conn = cls(endpoint.hostname, endpoint.port, timeout=cfg.timeout)
@@ -156,14 +250,17 @@ def infer(cfg, jpeg, keys):
             conn.request("POST", "/v1/chat/completions", json.dumps(body),
                          {"Content-Type":"application/json"})
             response = conn.getresponse()
-            if response.status == 400 and not attempt and b"response_format" in response.read(8192).lower():
-                del body["response_format"]
-                continue
+            if response.status == 400:
+                message = response.read(8192).lower()
+                rejected = [k for k in ("response_format", "frequency_penalty")
+                            if k in body and k.encode() in message]
+                if rejected:
+                    for key in rejected:
+                        del body[key]
+                    continue
             if response.status != 200:
                 raise OSError("local inference failed")
-            choice = json.loads(response.read(2**20))["choices"][0]
-            return decode_rows(choice["message"]["content"], keys,
-                               choice.get("finish_reason") == "length")
+            return json.loads(response.read(2**20))["choices"][0]
         finally:
             conn.close()
 
@@ -256,17 +353,11 @@ class LocalVLMExtractor:
         boundaries = set()
         rows = []
         for jpeg,start,end,inverse in slice_table_bands(gray,self.cfg.bands,self.cfg.overlap, max_width=self.cfg.max_width):
-            for attempt in range(2):
-                try:
-                    raw = infer(self.cfg,jpeg,keys)
-                    band = self.parse(raw,cols,gray.shape,start,end,inverse)
-                    break
-                except (ValueError,TypeError,KeyError,IndexError,AttributeError):
-                    if attempt:
-                        raise QualityError("VLM_FORMAT") from None
-            rows = merge(rows,band,self.cfg.overlap)
-            if raw[-1]["boundary"]:
-                boundaries.add(len(rows)-1)
+            raw = infer(self.cfg, jpeg, keys)
+            band = self.parse(raw, cols, gray.shape, start, end, inverse)
+            rows = merge(rows, band, self.cfg.overlap)
+            offset = len(rows) - len(band)
+            boundaries.update(offset + i for i, row in enumerate(raw) if row["boundary"])
         if len(rows)>80:
             raise QualityError("ROW_COUNT")
         final = []
