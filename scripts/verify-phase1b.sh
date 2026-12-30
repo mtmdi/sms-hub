@@ -144,6 +144,23 @@ definitions = YAML.safe_load(File.read("infra/rabbitmq/definitions.json"))
   end
 end
 puts "PASS: AMQP runtime users, vhosts and OTP secret forwarding"
+base = YAML.safe_load(File.read("docker-compose.yml", encoding: "UTF-8"), aliases: true)
+%w[matomo matomo-db].each do |name|
+  abort("ERROR: #{name} must be opt-in") unless base.dig("services", name, "profiles") == ["local-matomo"]
+end
+analytics = svcs.fetch("worker-analytics")
+abort("ERROR: analytics requires LAN egress") unless analytics["networks"].sort == %w[core_internal egress_sms_net]
+abort("ERROR: local Matomo dependency") if %w[matomo matomo-db].any? { |name| analytics.fetch("depends_on", {}).include?(name) }
+{
+  "worker-analytics" => %w[MATOMO_URL MATOMO_SITE_ID MATOMO_TOKEN_AUTH],
+  "redirector" => %w[EDGE_TRACKING_HOSTS EDGE_DATACENTER_CIDRS],
+  "api" => %w[ANALYTICS_REPORTABLE_KEYS]
+}.each do |service, keys|
+  keys.each do |key|
+    abort("ERROR: #{service} missing passthrough for #{key}") unless svcs.dig(service, "environment", key) == "${#{key}:-}"
+  end
+end
+
 ocr = svcs["ocr-worker"]
 abort("ERROR: ocr-worker must ONLY attach to ocr_isolated network") unless ocr["networks"] == ["ocr_isolated"]
 ocr_env = (ocr["environment"] || {}).keys
@@ -154,6 +171,9 @@ end
 redir = svcs["redirector"]
 abort("ERROR: redirector must attach strictly to dmz_net and core_internal") unless redir["networks"] == ["dmz_net", "core_internal"]
 redir_env = (redir["environment"] || {}).keys
+abort("ERROR: unexpected OCR database setting") if ocr_env.any? { |key| key.start_with?("SMSHUB_DB_") }
+allowed = %w[SMSHUB_ENV TZ HTTP_ADDR SMSHUB_DB_EDGE_RO_URL REDIS_EDGE_URL RABBITMQ_CORE_URL EDGE_TRACKING_HOSTS EDGE_DATACENTER_CIDRS]
+abort("ERROR: unexpected redirector environment") unless redir_env.sort == allowed.sort
 abort("ERROR: redirector must NOT declare SMSHUB_DB_APP_URL") if redir_env.include?("SMSHUB_DB_APP_URL")
 abort("ERROR: redirector must declare SMSHUB_DB_EDGE_RO_URL") unless redir_env.include?("SMSHUB_DB_EDGE_RO_URL")
 
@@ -164,7 +184,8 @@ if command -v "$DOCKER" >/dev/null 2>&1; then
   compose_env=".env.example"
   [ -f .env ] && compose_env=".env"
   "$DOCKER" compose --env-file "$compose_env" -f docker-compose.yml -f docker-compose.apps.yml config --quiet
-  echo "PASS: docker compose config merge (docker-compose.yml + docker-compose.apps.yml)"
+  "$DOCKER" compose --profile local-matomo --env-file "$compose_env" -f docker-compose.yml -f docker-compose.apps.yml config --quiet
+  echo "PASS: default and local-matomo Compose configurations"
 else
   echo "SKIP: docker CLI not installed on this host; compose CLI merge skipped"
 fi

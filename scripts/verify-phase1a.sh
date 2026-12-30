@@ -260,7 +260,7 @@ for svc_name, service in services.items():
 env_example = Path(".env.example").read_text(encoding="utf-8")
 assert "POSTGRES_PASSWORD=" not in env_example and "POSTGRES_PORT=" not in env_example
 for required in (
-    "PGHOST=192.168.1.27",
+    "PGHOST=postgres.example.com",
     "PGPORT=5432",
     "PGDATABASE=smshub_dev",
     "SMSHUB_DB_MIGRATOR_USER=smshub_dev_migrator",
@@ -526,7 +526,7 @@ if [ "$RUN_LIVE_INFRA_CHECK" = 1 ]; then
 
     live_infra_started=yes
     compose build minio
-    compose up -d --wait --wait-timeout 240 rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
+    compose up -d --wait --wait-timeout 240 rabbitmq rabbitmq-otp redis-otp redis-edge minio
     compose up -d dmz-network-init sms-egress-network-init
     compose run --rm --no-deps minio-init
 
