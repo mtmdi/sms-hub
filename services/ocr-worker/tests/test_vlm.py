@@ -329,3 +329,59 @@ def test_empty_quarantine_retry(monkeypatch):
     for invalid in ("nan", "-0.1", "2.1"):
         with pytest.raises(ValueError):
             load_config({"OCR_VLM_FREQUENCY_PENALTY": invalid})
+
+
+@pytest.mark.parametrize("postal", ["A-Z PSTCD", "AZ PSTCD"])
+def test_cp04f_badged_grid(postal, caplog):
+    fields = {
+        "123 NTIONLCD": "001,234,5678", "123 JBCD": "12", "123 SEX": "1",
+        "123 EDU": "4", "123 MBLNO": "912,000,0401", postal: "1234567890",
+        "123 TEL": "02112345678", "123 BTHDT": "1374/05/12", "123 BRNCH": "101",
+        "123 BTHCTY": "21", "123 TRNSCT": "21", "123 ACTLV": "3",
+    }
+    expected = ["0012345678", "12", "1", "4", "9120000401", "1234567890",
+                "02112345678", "1374/05/12", "101", "21", "21", "3"]
+    from ocr_worker.preprocess import GRID
+
+    for keys in (GRID_KEYS, GRID):
+        row = decode_rows(json.dumps({"r": [fields]}), keys)[0]
+        assert row["fields"] == dict(zip(keys, expected))
+        assert row["field_confidence"] == dict.fromkeys(keys, .82)
+    assert not caplog.messages
+
+
+@pytest.mark.parametrize("quality", ["Q", "CONF", "Confidence", "SCORE"])
+def test_badge_confidence(quality):
+    row = {"  KEY: 123_MbLnO  ": "12,345", "ABC-SEX": "0", quality: "94"}
+    parsed = decode_rows(json.dumps([row]), GRID_KEYS)[0]
+    assert parsed["fields"]["mblno"] == "12345"
+    assert parsed["field_confidence"]["sex"] == .94
+    assert parsed["field_confidence"]["edu"] == 0
+
+
+def test_unknown_badge_count_only(caplog):
+    rows = decode_rows('[{"FOO_UNKNOWN":"bar","Q":"94"}]', GRID_KEYS)
+    assert rows == []
+    assert caplog.messages == ["vlm_malformed_row_dropped_count=1"]
+    assert "FOO_UNKNOWN" not in caplog.text and "bar" not in caplog.text
+
+
+def test_template_headers_and_legacy_scores():
+    columns = [dict(column_key="a", header="Cell Phone"), dict(column_key="b", label="Place"),
+               dict(column_key="c", source_header="Home Address"),
+               dict(column_key="d", target_field="custom.code")]
+    fields = {"# CELL_PHONE": "01", "ABC:PLACE": "02", "★ Home-Address": "03",
+              "KEY CUSTOM.CODE": "04"}
+    row = decode_rows(json.dumps([dict(fields=fields, field_confidence={"CELL PHONE": "95"})]),
+                      columns)[0]
+    assert row["fields"] == dict(zip("abcd", fields.values()))
+    assert row["field_confidence"]["a"] == .95
+
+
+def test_exact_key_precedence_and_ambiguous_headers():
+    columns = [dict(column_key="mobile", label="Same"), dict(column_key="phone", label="Same")]
+    for row in ({"123 MBLNO": "secret"}, {"Same": "secret"}):
+        assert decode_rows(json.dumps([row]), columns) == []
+    mixed = {"mobile": "1", "123 MOBILE": "2", "MB": "3", "PHONE": "4"}
+    for fields in (mixed, dict(reversed(list(mixed.items())))):
+        assert decode_rows(json.dumps([fields]), columns)[0]["fields"] == {"mobile": "1", "phone": "4"}
