@@ -114,8 +114,74 @@ def short_keys(keys):
     return mapping
 
 
-def _decode_row(row, keys, aliases):
-    if isinstance(row, list) and 0 < len(row) <= len(keys) + 1:
+_BADGE = re.compile(r"^(?:123|a-z|az|abc|key|[^\w\s]+)[\s_:-]+")
+_CONFIDENCE = ("q", "confidence", "conf", "score")
+_GRID_NAMES = (
+    "ntionlcd ntnlcd nationalcode", "jbcd jobcode", "sex gndr gender",
+    "edu education", "mblno mobile phone phonee164 rawphone", "pstcd postalcode",
+    "tel telephone", "bthdt birthdate", "brnch branch branchcode",
+    "bthcty birthcity", "trnsct transactioncity", "actlv activitylevel",
+)
+
+
+def _normalize_incoming_key(raw_key):
+    clean = " ".join(raw_key.lower().split())
+    while match := _BADGE.match(clean):
+        clean = clean[match.end():]
+    clean = re.sub(r"[\s_-]+", "_", clean)
+    return clean, "".join(c for c in clean if c.isalnum())
+
+
+def _column_lookup(aliases, columns):
+    """Resolve full names before aliases, labels and synonyms. Suppress ties."""
+    lookup = {}
+
+    def register(name, key, priority):
+        if not isinstance(name, str):
+            return
+        for token in _normalize_incoming_key(name):
+            if not token:
+                continue
+            existing = lookup.get(token)
+            if existing is None or priority < existing[0]:
+                lookup[token] = (priority, key)
+            elif priority == existing[0] and existing[1] != key:
+                lookup[token] = (priority, None)
+
+    for alias, key in aliases.items():
+        register(key, key, 0)
+        register(alias, key, 1)
+        for attr in ("header", "label", "source_header", "target_field"):
+            register(columns.get(key, {}).get(attr), key, 2)
+        compact = _normalize_incoming_key(key)[1]
+        for group in _GRID_NAMES:
+            names = group.split()
+            if compact in names:
+                for name in names:
+                    register(name, key, 3)
+    return lookup
+
+
+def _resolve_fields(fields, lookup, *, flat=False):
+    resolved = {}
+    ranks = {}
+    for raw, value in fields.items():
+        clean, compact = _normalize_incoming_key(raw)
+        if flat and clean in (*_CONFIDENCE, "row_number", "field_confidence"):
+            continue
+        priority, key = lookup.get(clean, lookup.get(compact, (None, None)))
+        if key is None:
+            continue
+        rank = (raw != key, priority, clean != _normalize_incoming_key(key)[0], raw)
+        if key not in ranks or rank < ranks[key]:
+            resolved[key] = value
+            ranks[key] = rank
+    return resolved
+
+
+def _decode_row(row, keys, lookup):
+    positional = isinstance(row, list)
+    if positional and 0 < len(row) <= len(keys) + 1:
         confidence = .82 if len(row) == len(keys) else 0
         if len(row) > len(keys):
             confidence = row[-1]
@@ -125,14 +191,21 @@ def _decode_row(row, keys, aliases):
     fields = row.get("fields", row)
     if not isinstance(fields, dict):
         return None
+    if not positional:
+        fields = _resolve_fields(fields, lookup, flat=fields is row)
+    if not fields:
+        return None
     values, calibrated = {}, {}
     scores = row.get("field_confidence", {})
-    base = _parse_confidence(row.get("q", row.get("confidence", row.get("conf", .82))))
-    if not isinstance(scores, dict):
+    metadata = {k.strip().lower(): v for k, v in row.items()}
+    base = _parse_confidence(next((metadata[k] for k in _CONFIDENCE if k in metadata), .82))
+    if isinstance(scores, dict):
+        if scores:
+            scores = _resolve_fields(scores, lookup)
+    else:
         base, scores = _parse_confidence(None), {}
-    for alias, key in aliases.items():
-        source = key if key in fields and (key != "q" or fields is not row) else alias
-        cell = fields.get(source)
+    for key in keys:
+        cell = fields.get(key)
         if type(cell) not in (str, int, float, type(None)) or (
                 isinstance(cell, float) and not math.isfinite(cell)):
             return None
@@ -140,11 +213,8 @@ def _decode_row(row, keys, aliases):
         if value and len(value) > 256:
             return None
         values[key] = value
-        score = _parse_confidence(scores.get(key, scores.get(alias, base)))
+        score = _parse_confidence(scores.get(key, base))
         calibrated[key] = score if value else 0.
-    if not any(alias in fields or (key in fields and (key != "q" or fields is not row))
-               for alias, key in aliases.items()):
-        return None
     return dict(row_number=_strip_numeric_separators(row.get("row_number")), fields=values,
                 field_confidence=calibrated, boundary=False)
 
@@ -164,6 +234,8 @@ def decode_rows(content, keys, truncated=False):
 
 
 def _decode_band(content, keys, truncated):
+    columns = {col["column_key"]: col for col in keys if isinstance(col, dict)}
+    keys = [col["column_key"] if isinstance(col, dict) else col for col in keys]
     text = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", content.strip(), flags=re.I)
     try:
         rows = json.loads(text)
@@ -175,11 +247,11 @@ def _decode_band(content, keys, truncated):
         rows = next((rows[k] for k in ("r", "rows", "data") if k in rows), None)
     if not isinstance(rows, list) or not rows:
         raise ValueError("invalid row count")
-    aliases = short_keys(keys)
+    lookup = _column_lookup(short_keys(keys), columns)
     result = []
     malformed = repeated = 0
     for item in rows:
-        row = _decode_row(item, keys, aliases)
+        row = _decode_row(item, keys, lookup)
         if row is None:
             malformed += 1
             continue
@@ -200,11 +272,12 @@ def _decode_band(content, keys, truncated):
 
 
 def infer(cfg, jpeg, keys):
+    prompt_keys = [col["column_key"] if isinstance(col, dict) else col for col in keys]
     best = []
     best_rank = (0, 0)
     for attempt in range(2):
         try:
-            choice = _request(cfg, jpeg, keys)
+            choice = _request(cfg, jpeg, prompt_keys)
             truncated = choice.get("finish_reason") == "length"
             rows, dropped = _decode_band(choice["message"]["content"], keys, truncated)
         except OSError:
@@ -353,7 +426,7 @@ class LocalVLMExtractor:
         boundaries = set()
         rows = []
         for jpeg,start,end,inverse in slice_table_bands(gray,self.cfg.bands,self.cfg.overlap, max_width=self.cfg.max_width):
-            raw = infer(self.cfg, jpeg, keys)
+            raw = infer(self.cfg, jpeg, cols)
             band = self.parse(raw, cols, gray.shape, start, end, inverse)
             rows = merge(rows, band, self.cfg.overlap)
             offset = len(rows) - len(band)
