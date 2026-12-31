@@ -85,7 +85,7 @@ WHERE campaign_id = $10
   AND status = 'READY_FOR_APPROVAL'
   AND snapshot_revision = $1
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type ApproveAndLaunchCampaignParams struct {
@@ -160,6 +160,8 @@ func (q *Queries) ApproveAndLaunchCampaign(ctx context.Context, arg ApproveAndLa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -176,7 +178,7 @@ WHERE campaign_id = $2
   AND row_version = $3
   AND status IN ('DRAFT', 'SCHEDULED', 'PREPARING_SNAPSHOT', 'READY_FOR_APPROVAL', 'RUNNING', 'PAUSED')
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type CancelCampaignParams struct {
@@ -231,6 +233,8 @@ func (q *Queries) CancelCampaign(ctx context.Context, arg CancelCampaignParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -299,7 +303,7 @@ WHERE campaign_id = $2
   AND row_version = $3
   AND status IN ('SCHEDULED', 'READY_FOR_APPROVAL')
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type ClaimCampaignForPrepareSnapshotParams struct {
@@ -354,6 +358,8 @@ func (q *Queries) ClaimCampaignForPrepareSnapshot(ctx context.Context, arg Claim
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -540,7 +546,7 @@ WHERE campaigns.campaign_id = $2::uuid
       WHERE r.campaign_id = campaigns.campaign_id
         AND r.dispatch_status IN ('PENDING', 'CLAIMED', 'RETRYABLE')
   )
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type CompleteCampaignParams struct {
@@ -594,6 +600,8 @@ func (q *Queries) CompleteCampaign(ctx context.Context, arg CompleteCampaignPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -693,7 +701,7 @@ INSERT INTO public.campaigns (
     $18,
     $19
 )
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type CreateCampaignParams struct {
@@ -786,6 +794,8 @@ func (q *Queries) CreateCampaign(ctx context.Context, arg CreateCampaignParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -806,7 +816,7 @@ WHERE campaign_id = $8
   AND snapshot_revision = $9
   AND status = 'PREPARING_SNAPSHOT'
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type FinalizeCampaignSnapshotParams struct {
@@ -877,6 +887,8 @@ func (q *Queries) FinalizeCampaignSnapshot(ctx context.Context, arg FinalizeCamp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -1079,7 +1091,7 @@ func (q *Queries) GetCampaignAuditByOperationKey(ctx context.Context, operationK
 }
 
 const getCampaignByID = `-- name: GetCampaignByID :one
-SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at FROM public.campaigns
+SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE campaign_id = $1 AND deleted_at IS NULL
 LIMIT 1
 `
@@ -1130,12 +1142,14 @@ func (q *Queries) GetCampaignByID(ctx context.Context, campaignID string) (Campa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
 
 const getCampaignByIDForUpdate = `-- name: GetCampaignByIDForUpdate :one
-SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at FROM public.campaigns
+SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE campaign_id = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -1186,6 +1200,8 @@ func (q *Queries) GetCampaignByIDForUpdate(ctx context.Context, campaignID strin
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -1604,7 +1620,7 @@ func (q *Queries) IsFirstPartyTrackingDomainActive(ctx context.Context, host str
 }
 
 const listCampaigns = `-- name: ListCampaigns :many
-SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at FROM public.campaigns
+SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE deleted_at IS NULL
   AND ($1::campaign_status IS NULL OR status = $1::campaign_status)
   AND ($2::uuid IS NULL OR segment_id = $2::uuid)
@@ -1679,6 +1695,8 @@ func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.BusinessID,
+			&i.ShortDomainID,
 		); err != nil {
 			return nil, err
 		}
@@ -1771,7 +1789,7 @@ func (q *Queries) ListDueCampaignAttemptsForDLRPoll(ctx context.Context, arg Lis
 }
 
 const listDueScheduledCampaigns = `-- name: ListDueScheduledCampaigns :many
-SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at FROM public.campaigns
+SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE deleted_at IS NULL
   AND status IN ('SCHEDULED', 'PAUSED')
   AND next_run_at IS NOT NULL
@@ -1837,6 +1855,8 @@ func (q *Queries) ListDueScheduledCampaigns(ctx context.Context, arg ListDueSche
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.BusinessID,
+			&i.ShortDomainID,
 		); err != nil {
 			return nil, err
 		}
@@ -1849,7 +1869,7 @@ func (q *Queries) ListDueScheduledCampaigns(ctx context.Context, arg ListDueSche
 }
 
 const listRunningCampaigns = `-- name: ListRunningCampaigns :many
-SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at FROM public.campaigns
+SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE deleted_at IS NULL AND status = 'RUNNING'
 ORDER BY updated_at ASC, campaign_id ASC
 LIMIT $1::int
@@ -1907,6 +1927,8 @@ func (q *Queries) ListRunningCampaigns(ctx context.Context, limitCount int32) ([
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.BusinessID,
+			&i.ShortDomainID,
 		); err != nil {
 			return nil, err
 		}
@@ -1960,7 +1982,7 @@ SET
 WHERE campaign_id = $2
   AND status IN ('PREPARING_SNAPSHOT', 'RUNNING', 'PAUSED')
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type MarkCampaignFailedParams struct {
@@ -2014,6 +2036,8 @@ func (q *Queries) MarkCampaignFailed(ctx context.Context, arg MarkCampaignFailed
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -2097,7 +2121,7 @@ WHERE campaign_id = $4
   AND row_version = $5
   AND status = 'RUNNING'
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type PauseCampaignParams struct {
@@ -2160,6 +2184,8 @@ func (q *Queries) PauseCampaign(ctx context.Context, arg PauseCampaignParams) (C
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -2219,7 +2245,7 @@ WHERE campaign_id = $2
   AND row_version = $3
   AND status = 'PAUSED'
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type ResumeCampaignParams struct {
@@ -2274,6 +2300,8 @@ func (q *Queries) ResumeCampaign(ctx context.Context, arg ResumeCampaignParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }
@@ -2412,7 +2440,7 @@ SET
 WHERE campaign_id = $24
   AND row_version = $25
   AND deleted_at IS NULL
-RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at
+RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
 
 type UpdateCampaignWithVersionParams struct {
@@ -2515,6 +2543,8 @@ func (q *Queries) UpdateCampaignWithVersion(ctx context.Context, arg UpdateCampa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.BusinessID,
+		&i.ShortDomainID,
 	)
 	return i, err
 }

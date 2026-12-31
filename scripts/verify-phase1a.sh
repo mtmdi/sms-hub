@@ -302,7 +302,7 @@ for name, cap in caps.items():
                    for item in definitions["bindings"])
     assert f"`{name} / {name}.dlq`" in nfr
 
-# 4. Validate SQL parity against SPEC-02 (32 tables, 1 view, 97 indexes) and separate parameterized grants
+# 4. Validate SQL parity against SPEC-02 (36 tables, 2 views, 109 indexes) and separate parameterized grants
 spec = Path("docs/specs/02-data-model-and-lifecycles.md").read_text(encoding="utf-8")
 sql = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("db/migrations").glob("*.up.sql")))
 grants_sql = "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("db/grants").glob("*.sql")))
@@ -311,13 +311,30 @@ assert ':"edge_ro_role"' not in sql and ':"app_role"' not in sql, "db/migrations
 sections = re.split(r"^#### `(\w+)`$", spec, flags=re.M)
 spec_tables = dict(zip(sections[1::2], sections[2::2]))
 spec_tables.pop("v_edge_short_links")
+spec_tables.pop("v_edge_active_domains")
+migration = Path("db/migrations/003_businesses_domains_and_consents.up.sql").read_text()
+rollback = Path("db/migrations/003_businesses_domains_and_consents.down.sql").read_text()
+for source in (migration, rollback):
+    assert not re.search(r"^\s*\\|:[\x22\x27]\w+", source, re.M)
+new_tables = ["businesses", "business_domains", "business_sender_lines", "contact_business_consents"]
+assert re.findall(r"^CREATE TABLE (\w+)", migration, re.M) == new_tables
+assert re.findall(r"DROP TABLE public\.(\w+);", rollback) == new_tables[::-1]
+assert "DROP VIEW public.v_edge_active_domains;" in rollback
+assert "DROP VIEW public.v_edge_short_links_003;" in rollback
+assert "CASCADE" not in rollback.upper()
+for table, alter in re.findall(r"ALTER TABLE public\.(\w+) (.*?);", migration, re.S):
+    for col in re.findall(r"ADD COLUMN (\w+)", alter):
+        assert f"ALTER TABLE public.{table} DROP COLUMN {col};" in rollback
 tables = dict(re.findall(r"^CREATE TABLE (\w+) \(\n(.*?)^\)(?: PARTITION BY [^;]+)?;",
                          sql, flags=re.M | re.S))
-assert set(tables) == set(spec_tables) and len(tables) == 32, (len(tables), set(tables) ^ set(spec_tables))
+assert set(tables) == set(spec_tables) and len(tables) == 36, (len(tables), set(tables) ^ set(spec_tables))
 for table, body in tables.items():
     columns = re.findall(r"^    (\w+) (?!\()(?!CONSTRAINT\b)", body, flags=re.M)
-    columns = [column for column in columns if column != "CHECK"]
+    columns = [column for column in columns if column not in ("CHECK", "PRIMARY", "UNIQUE")]
     declared = re.findall(r"^\| `(\w+)` \| `[^`]+` \| `[NY]` \|", spec_tables[table], flags=re.M)
+    for altered, body in re.findall(r"ALTER TABLE public\.(\w+) (.*?);", migration, re.S):
+        if altered == table:
+            columns.extend(re.findall(r"ADD COLUMN (\w+)", body))
     assert columns == declared, (table, columns, declared)
 assert not re.search(r"^\s*age\s", tables["contacts"], flags=re.M)
 
@@ -325,11 +342,27 @@ index_pattern = r"^CREATE (?:UNIQUE )?INDEX .*?;"
 spec_indexes = set(re.findall(index_pattern, spec, flags=re.M | re.S))
 spec_indexes = {item for item in spec_indexes if "ix_contacts_loyalty_points_active" not in item}
 indexes = re.findall(index_pattern, sql, flags=re.M | re.S)
-assert len(indexes) == len(set(indexes)) == len(spec_indexes) == 97
+assert len(indexes) == len(set(indexes)) == len(spec_indexes) == 109
 assert set(indexes) == spec_indexes
 
-views = re.findall(r"^CREATE VIEW public\.(\w+).*?\nSELECT (.*?)\nFROM", sql, flags=re.M | re.S)
-assert views == [("v_edge_short_links", "short_code, destination_url, utm_params, opaque_click_token, expires_at")]
+view_pattern = r"^CREATE (?:OR REPLACE )?VIEW public\.(\w+).*?\nSELECT (.*?)\nFROM"
+legacy = "short_code, destination_url, utm_params, opaque_click_token, expires_at"
+views = re.findall(view_pattern, sql, flags=re.M | re.S)
+assert len(set(name for name, _ in views)) == 2
+assert "WHERE d.status = 'ACTIVE' AND b.status = 'ACTIVE';" in migration
+assert "WHERE is_active;" in migration
+assert "WHERE domain_role = 'SHORT_LINK' AND is_primary = TRUE AND status = 'ACTIVE';" in migration
+assert "FOREIGN KEY (business_id, short_domain_id)" in migration
+assert "REFERENCES public.business_domains(business_id, domain_id)" in migration
+assert not re.search(r"^\s*\\", rollback, re.M)
+assert views == [("v_edge_short_links", legacy), ("v_edge_short_links", legacy + ", short_domain_host"),
+                 ("v_edge_active_domains", "hostname, domain_role")]
+assert re.findall(view_pattern, rollback, re.M | re.S) == [("v_edge_short_links", legacy)]
+assert 'GRANT SELECT ON public.v_edge_active_domains TO :"edge_ro_role";' in grants_sql
+assert 'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, :"edge_ro_role";' in grants_sql
+edge_grants = re.findall(r'^GRANT (.*) TO :"edge_ro_role";', grants_sql, re.M)
+assert sorted(edge_grants) == ["SELECT ON public.v_edge_active_domains", "SELECT ON public.v_edge_short_links"]
+assert 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_role";' in grants_sql
 assert 'GRANT SELECT ON public.v_edge_short_links TO :"edge_ro_role";' in grants_sql
 assert 'REVOKE UPDATE, DELETE, TRUNCATE ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger FROM :"app_role";' in grants_sql
 for legacy_role in ("smshub_crm", "smshub_ocr", "smshub_edge_owner", "smshub_edge_ro;", "smshub_otp"):
@@ -390,7 +423,7 @@ for expected in (
     assert expected in bootstrap_sql, f"Missing {expected!r} in bootstrap SQL"
 assert "ON TABLES TO smshub_dev_edge_ro" not in bootstrap_sql
 
-print("PASS static: 0 local Postgres services, 4 networks, 6 queues, 6 DLQs, 32 tables, 1 view, 97 exact indexes, 4 range parents, 6 outbox lanes, non-invasive bootstrap")
+print("PASS static: 0 local Postgres services, 4 networks, 6 queues, 6 DLQs, 36 tables, 2 views, 109 exact indexes, 4 range parents, 6 outbox lanes, non-invasive bootstrap")
 PY
 
 # 6. Negative self-test of Makefile check-dev-db-guard (zero network I/O)
@@ -463,6 +496,14 @@ BEGIN
         RAISE EXCEPTION 'Unexpected partition counts';
     END IF;
     IF has_table_privilege('$edge_ro', 'edge_short_links', 'SELECT')
+       OR NOT has_table_privilege('$edge_ro', 'v_edge_active_domains', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'v_edge_active_domains', 'INSERT,UPDATE,DELETE')
+       OR has_table_privilege('$edge_ro', 'businesses', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'business_domains', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'business_sender_lines', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'contact_business_consents', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'campaigns', 'SELECT')
+       OR has_table_privilege('$edge_ro', 'click_events', 'SELECT')
        OR has_table_privilege('$edge_ro', 'contacts', 'SELECT')
        OR has_table_privilege('$edge_ro', 'v_edge_short_links', 'INSERT')
        OR has_table_privilege('$app_role', 'sms_cost_ledger', 'UPDATE,DELETE,TRUNCATE')

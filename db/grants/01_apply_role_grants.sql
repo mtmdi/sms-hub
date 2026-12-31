@@ -28,8 +28,12 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, :"edge_ro_role";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, :"edge_ro_role";
 REVOKE ALL ON public.edge_short_links FROM PUBLIC, :"edge_ro_role";
 GRANT SELECT ON public.v_edge_short_links TO :"edge_ro_role";
+GRANT SELECT ON public.v_edge_active_domains TO :"edge_ro_role";
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_role";
+-- Restrict the blanket application grant for ADR-008 state and projections.
+REVOKE DELETE ON public.businesses, public.contact_business_consents FROM :"app_role";
+REVOKE INSERT, UPDATE, DELETE ON public.v_edge_short_links, public.v_edge_active_domains FROM :"app_role";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_role";
 REVOKE UPDATE, DELETE, TRUNCATE ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger FROM :"app_role";
 GRANT SELECT, INSERT ON public.consent_audit_logs, public.audit_logs, public.sms_cost_ledger TO :"app_role";
