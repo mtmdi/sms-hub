@@ -241,6 +241,7 @@ print("PASS: web/index.html RTL and dashboard-design CSS tokens")
 
 if command -v "$NPM" >/dev/null 2>&1 && [ -d "web/node_modules" ]; then
   "$NPM" --prefix web run typecheck
+  "$NPM" --prefix web run test
   "$NPM" --prefix web run build
   echo "PASS: web typecheck and production Vite build"
 else
