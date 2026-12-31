@@ -84,6 +84,9 @@ jobs:
       - name: Enforce Phase 3 OTP gateway, auth, and Asanak adapter race tests
         run: make test-otp
 
+      - name: Verify ADR-008 business routes
+        run: make test-businesses
+
       - name: Enforce Phase 4 CRM race tests
         run: make test-crm
 
@@ -178,6 +181,11 @@ jobs:
         env:
           SMSHUB_DISPOSABLE_PG_URL: postgres://smshub_ac_app:disposable_app_pw@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
         run: make test-ac-cmp-016
+
+      - name: Verify business isolation on disposable PostgreSQL
+        env:
+          SMSHUB_DISPOSABLE_PG_URL: postgres://smshub_ac_app:disposable_app_pw@127.0.0.1:5432/smshub_ac_cmp_016?sslmode=disable
+        run: make test-businesses
 
       - name: Verify staging and three merge policies on disposable PostgreSQL
         env:
