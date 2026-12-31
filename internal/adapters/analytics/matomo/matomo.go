@@ -7,6 +7,7 @@ import (
 	"github.com/mtmdi/sms-hub/internal/ports"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +19,33 @@ var ErrUnknown = errors.New("unconfirmed tracking outcome")
 type Tracker struct {
 	Endpoint, Site, Token string
 	mu                    sync.Mutex
-	failures              int
-	until                 time.Time
+	sites                 map[string]*breaker
+}
+type breaker struct {
+	failures int
+	until    time.Time
 }
 
 func (t *Tracker) Track(ctx context.Context, c ports.WebClick) error {
+	site := c.Site
+	if site == "" {
+		site = t.Site
+	}
+	id, e := strconv.ParseInt(site, 10, 32)
+	if e != nil || id <= 0 {
+		return nil
+	}
+	site = strconv.FormatInt(id, 10)
 	t.mu.Lock()
-	open := time.Now().Before(t.until)
+	if t.sites == nil {
+		t.sites = make(map[string]*breaker)
+	}
+	b := t.sites[site]
+	if b == nil {
+		b = &breaker{}
+		t.sites[site] = b
+	}
+	open := time.Now().Before(b.until)
 	t.mu.Unlock()
 	if open {
 		return ErrRetry
@@ -37,7 +58,7 @@ func (t *Tracker) Track(ctx context.Context, c ports.WebClick) error {
 	for k, v := range ports.SafeUTM(c.UTM) {
 		utm.Set(k, v)
 	}
-	form := url.Values{"idsite": {t.Site}, "rec": {"1"}, "apiv": {"1"}, "action_name": {"SMS click"}, "url": {"https://" + dest.Host + "/?" + utm.Encode()}}
+	form := url.Values{"idsite": {site}, "rec": {"1"}, "apiv": {"1"}, "action_name": {"SMS click"}, "url": {"https://" + dest.Host + "/?" + utm.Encode()}}
 	switch c.Device {
 	case "mobile", "desktop", "tablet":
 		form.Set("ua", c.Device)
@@ -62,13 +83,13 @@ func (t *Tracker) Track(ctx context.Context, c ports.WebClick) error {
 	if e == nil {
 		defer resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
-			t.failures = 0
+			b.failures = 0
 			return nil
 		}
 	}
-	t.failures++
-	if t.failures >= 5 {
-		t.until = time.Now().Add(30 * time.Second)
+	b.failures++
+	if b.failures >= 5 {
+		b.until = time.Now().Add(30 * time.Second)
 	}
 	if e == nil && (resp.StatusCode >= 500 || resp.StatusCode == 429) {
 		return ErrRetry

@@ -38,3 +38,29 @@ func TestTrackingPrivacyAndFailure(t *testing.T) {
 		t.Fatal("ambiguous")
 	}
 }
+
+func TestSiteIsolation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.FormValue("idsite") {
+		case "99":
+			w.WriteHeader(503)
+		case "1":
+		default:
+			t.Error("wrong site")
+		}
+	}))
+	defer srv.Close()
+	a := Tracker{Endpoint: srv.URL, Site: "8"}
+	c := ports.WebClick{Origin: "https://shop.example.org", Site: "99"}
+	for i := 0; i < 6; i++ {
+		if a.Track(context.Background(), c) != ErrRetry {
+			t.Fatal("expected retry")
+		}
+	}
+	for _, site := range []string{"1", "0", "-1"} {
+		c.Site = site
+		if a.Track(context.Background(), c) != nil {
+			t.Fatal("cross-site breaker")
+		}
+	}
+}

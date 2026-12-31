@@ -50,6 +50,7 @@ func SafeUTM(m map[string]string) map[string]string {
 }
 
 type WebClick struct {
+	Site                     string
 	Origin, Device, Language string
 	UTM                      map[string]string
 	At                       time.Time

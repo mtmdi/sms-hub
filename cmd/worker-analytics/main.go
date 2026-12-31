@@ -32,6 +32,6 @@ func main() {
 	}
 	defer pool.Close()
 
-	worker := analytics.Worker{Pool: pool, Tracker: &matomo.Tracker{Endpoint: cfg.MatomoURL, Site: cfg.MatomoSiteID, Token: cfg.MatomoTokenAuth}}
+	worker := analytics.Worker{DefaultSite: cfg.MatomoSiteID, Pool: pool, Tracker: &matomo.Tracker{Endpoint: cfg.MatomoURL, Site: cfg.MatomoSiteID, Token: cfg.MatomoTokenAuth}}
 	worker.Run(ctx, cfg.RabbitMQCoreURL)
 }

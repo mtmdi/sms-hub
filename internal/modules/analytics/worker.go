@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,13 +19,15 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type Worker struct {
-	Pool    *pgxpool.Pool
-	Tracker ports.AnalyticsTrackerPort
+	Pool        *pgxpool.Pool
+	DefaultSite string
+	Tracker     ports.AnalyticsTrackerPort
 }
 
 var opaque = regexp.MustCompile("^[A-Za-z0-9_-]{16,32}$")
@@ -65,7 +68,7 @@ func classify(c ports.Click, dispatch pgtype.Timestamptz) (db.RecordClickParams,
 	}
 	return db.RecordClickParams{Observed: c.At.UTC(), Eid: c.ID, Digest: digest[:], Ip: ip, Ua: device + "/" + os + ";" + lang, Method: c.Method, Device: device, Os: os, Bot: signal.IsSuspectedBot, Reason: signal.Reason, Code: c.Code}, nil
 }
-func persist(ctx context.Context, q db.Querier, c ports.Click) error {
+func persist(ctx context.Context, q db.Querier, c ports.Click, fallback ...string) error {
 	if !ports.CodePattern.MatchString(c.Code) {
 		return malformed
 	}
@@ -73,7 +76,7 @@ func persist(ctx context.Context, q db.Querier, c ports.Click) error {
 	if e != nil {
 		return e
 	}
-	row, e := classify(c, at)
+	row, e := classify(c, at.DispatchedAt)
 	if e != nil {
 		return e
 	}
@@ -91,7 +94,7 @@ func persist(ctx context.Context, q db.Querier, c ports.Click) error {
 	if row.Bot {
 		return nil
 	}
-	return q.EnqueueHumanClick(ctx, db.EnqueueHumanClickParams{OutboxID: c.ID, ReferenceAt: pgtype.Timestamptz{Time: row.Observed, Valid: true}, EventKey: row.Digest})
+	return q.EnqueueHumanClick(ctx, db.EnqueueHumanClickParams{OutboxID: c.ID, ReferenceAt: pgtype.Timestamptz{Time: row.Observed, Valid: true}, EventKey: forwardKey(row.Digest, at.Site, fallback...)})
 }
 func (w Worker) ingest(ctx context.Context, data []byte) error {
 	var c ports.Click
@@ -100,7 +103,7 @@ func (w Worker) ingest(ctx context.Context, data []byte) error {
 	}
 	for i := 0; ; i++ {
 		attempt, cancel := context.WithTimeout(ctx, 3*time.Second)
-		e := pgx.BeginFunc(attempt, w.Pool, func(tx pgx.Tx) error { return persist(attempt, db.New(tx), c) })
+		e := pgx.BeginFunc(attempt, w.Pool, func(tx pgx.Tx) error { return persist(attempt, db.New(tx), c, w.DefaultSite) })
 		cancel()
 		if e == nil || i == 5 || errors.Is(e, malformed) || errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -173,6 +176,7 @@ func (w Worker) forward(ctx context.Context) {
 	}
 }
 func (w Worker) forwardOne(ctx context.Context) (bool, error) {
+	var key []byte
 	var c ports.WebClick
 	var id, ua string
 	var count int
@@ -184,9 +188,9 @@ func (w Worker) forwardOne(ctx context.Context) (bool, error) {
  UPDATE message_outbox m SET locked_until=now()+interval '30 seconds',claim_token=$1,attempt_count=attempt_count+1
  FROM next WHERE m.outbox_id=next.outbox_id AND m.lane='CLICK_FORWARD' RETURNING m.*
  )
- SELECT j.outbox_id,j.attempt_count,e.clicked_at,coalesce(e.device_family,''),coalesce(e.user_agent,''),coalesce(s.destination_url,''),s.utm_params
+ SELECT j.outbox_id,j.attempt_count,e.clicked_at,coalesce(e.device_family,''),coalesce(e.user_agent,''),coalesce(s.destination_url,''),s.utm_params,j.event_key
  FROM job j JOIN click_events e ON e.event_id=j.reference_id AND e.clicked_at=j.reference_at
- JOIN short_links s USING(short_code) WHERE NOT e.is_suspected_bot`, claim).Scan(&id, &count, &c.At, &c.Device, &ua, &c.Origin, &c.UTM)
+ JOIN short_links s USING(short_code) WHERE NOT e.is_suspected_bot`, claim).Scan(&id, &count, &c.At, &c.Device, &ua, &c.Origin, &c.UTM, &key)
 	if errors.Is(e, pgx.ErrNoRows) {
 		_, e = w.Pool.Exec(ctx, `UPDATE message_outbox SET dead_at=now(),locked_until=NULL,claim_token=NULL WHERE lane='CLICK_FORWARD' AND locked_until<now() AND published_at IS NULL AND dead_at IS NULL`)
 		return false, e
@@ -195,6 +199,7 @@ func (w Worker) forwardOne(ctx context.Context) (bool, error) {
 		return false, e
 	}
 	_, c.Language, _ = strings.Cut(ua, ";")
+	c.Site = frozenSite(key)
 	result := w.Tracker.Track(ctx, c)
 	success := result == nil
 	retry := errors.Is(result, matomo.ErrRetry) && count < 6
@@ -217,4 +222,26 @@ func (w Worker) forwardOne(ctx context.Context) (bool, error) {
 		return e
 	})
 	return true, e
+}
+
+// CLICK_FORWARD has a fixed 32-byte event_key and no payload column.
+// Version marker + uint32 site + 192 digest bits. Legacy unmarked jobs
+// retain the old environment route. The click dedup digest stays intact.
+func forwardKey(digest []byte, site int32, fallback ...string) []byte {
+	if site == 0 && len(fallback) > 0 {
+		if n, e := strconv.ParseInt(fallback[0], 10, 32); e == nil && n > 0 {
+			site = int32(n)
+		}
+	}
+	key := make([]byte, 32)
+	copy(key, "BIZ1")
+	binary.BigEndian.PutUint32(key[4:], uint32(site))
+	copy(key[8:], digest)
+	return key
+}
+func frozenSite(key []byte) string {
+	if len(key) != 32 || string(key[:4]) != "BIZ1" {
+		return ""
+	}
+	return strconv.Itoa(int(int32(binary.BigEndian.Uint32(key[4:]))))
 }

@@ -26,7 +26,8 @@ import (
 )
 
 type Resolver interface {
-	Resolve(context.Context, string) (db.VEdgeShortLink, error)
+	Domains(context.Context) []db.VEdgeActiveDomain
+	Resolve(context.Context, string, string) (db.VEdgeShortLink, error)
 }
 type Handler struct {
 	lookup         Resolver
@@ -136,7 +137,32 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(429, "ERR-SYS-008")
 		return
 	}
-	link, e := h.lookup.Resolve(r.Context(), code)
+	host := strings.ToLower(r.Host)
+	if name, port, err := net.SplitHostPort(host); err == nil && regexp.MustCompile("^[0-9]{1,5}$").MatchString(port) {
+		host = name
+	}
+	if !hostPattern.MatchString(host) {
+		fail(404, "ERR-LNK-001")
+		return
+	}
+	_, allowed := h.approved[host]
+	destinations := make(map[string]struct{}, len(h.approved))
+	for name := range h.approved {
+		destinations[name] = struct{}{}
+	}
+	for _, d := range h.lookup.Domains(r.Context()) {
+		if d.DomainRole == "SHORT_LINK" && d.Hostname == host {
+			allowed = true
+		}
+		if d.DomainRole == "FIRST_PARTY_DESTINATION" {
+			destinations[d.Hostname] = struct{}{}
+		}
+	}
+	if !allowed {
+		fail(404, "ERR-LNK-001")
+		return
+	}
+	link, e := h.lookup.Resolve(r.Context(), host, code)
 	if errors.Is(e, pgx.ErrNoRows) {
 		fail(404, "ERR-LNK-001")
 		return
@@ -149,7 +175,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(410, "ERR-LNK-002")
 		return
 	}
-	target, e := location(link, h.approved)
+	target, e := location(link, destinations)
 	if e != nil {
 		fail(404, "ERR-LNK-001")
 		return

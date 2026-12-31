@@ -22,8 +22,8 @@ type ledger struct {
 	queued int
 }
 
-func (l *ledger) ClickDispatch(context.Context, string) (pgtype.Timestamptz, error) {
-	return pgtype.Timestamptz{Time: l.at, Valid: true}, nil
+func (l *ledger) ClickDispatch(context.Context, string) (db.ClickDispatchRow, error) {
+	return db.ClickDispatchRow{DispatchedAt: pgtype.Timestamptz{Time: l.at, Valid: true}}, nil
 }
 func (l *ledger) ClaimClick(_ context.Context, p db.ClaimClickParams) (int64, error) {
 	key := string(p.DedupKey)
@@ -118,5 +118,20 @@ func TestReportsAuthAndValidation(t *testing.T) {
 	}
 	if e := (Management{}).Expire(context.Background(), "aBc123", 1); e != denied {
 		t.Fatal("unauthorized expiry")
+	}
+}
+
+func TestFrozenSite(t *testing.T) {
+	for _, x := range []struct {
+		site           int32
+		fallback, want string
+	}{{99, "1", "99"}, {0, "1", "1"}, {0, "", "0"}} {
+		key := forwardKey(make([]byte, 32), x.site, x.fallback)
+		if frozenSite(key) != x.want {
+			t.Fatal("route changed")
+		}
+	}
+	if frozenSite(make([]byte, 32)) != "" {
+		t.Fatal("legacy")
 	}
 }

@@ -14,7 +14,8 @@ import (
 )
 
 type edgeDB interface {
-	ResolveEdgeCode(context.Context, string) (db.VEdgeShortLink, error)
+	ActiveEdgeDomains(context.Context) ([]db.VEdgeActiveDomain, error)
+	ResolveEdgeCode(context.Context, db.ResolveEdgeCodeParams) (db.VEdgeShortLink, error)
 }
 type edgeRedis interface {
 	MGet(context.Context, ...string) *redis.SliceCmd
@@ -31,8 +32,8 @@ func EdgeHandler(ctx context.Context, r *redis.Client, q *db.Queries, broker str
 	go relay.Run(ctx, broker)
 	return redirector.New(&EdgeStore{redis: r, db: q}, relay)
 }
-func (s *EdgeStore) Resolve(ctx context.Context, code string) (db.VEdgeShortLink, error) {
-	key, miss := "sl:"+code, "sl:miss:"+code
+func (s *EdgeStore) Resolve(ctx context.Context, host, code string) (db.VEdgeShortLink, error) {
+	key, miss := "sl:"+host+":"+code, "sl:miss:"+host+":"+code
 	var link db.VEdgeShortLink
 	read, cancel := context.WithTimeout(ctx, 4*time.Millisecond)
 	values, e := s.redis.MGet(read, key, miss).Result()
@@ -45,10 +46,10 @@ func (s *EdgeStore) Resolve(ctx context.Context, code string) (db.VEdgeShortLink
 			return db.VEdgeShortLink{}, pgx.ErrNoRows
 		}
 	}
-	result, e, _ := s.flight.Do(code, func() (any, error) {
+	result, e, _ := s.flight.Do(key, func() (any, error) {
 		start := time.Now()
 		lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Millisecond)
-		row, err := s.db.ResolveEdgeCode(lookup, code)
+		row, err := s.db.ResolveEdgeCode(lookup, db.ResolveEdgeCodeParams{Host: host, ShortCode: code})
 		cancel()
 		write, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Millisecond)
 		defer stop()
@@ -67,4 +68,34 @@ func (s *EdgeStore) Resolve(ctx context.Context, code string) (db.VEdgeShortLink
 		return row, err
 	})
 	return result.(db.VEdgeShortLink), e
+}
+
+func (s *EdgeStore) Domains(ctx context.Context) []db.VEdgeActiveDomain {
+	const key = "sl:active-domains"
+	read, cancel := context.WithTimeout(ctx, 4*time.Millisecond)
+	vals, e := s.redis.MGet(read, key).Result()
+	cancel()
+	var domains []db.VEdgeActiveDomain
+	if e == nil && len(vals) == 1 {
+		if data, ok := vals[0].(string); ok && json.Unmarshal([]byte(data), &domains) == nil {
+			return domains
+		}
+	}
+	v, err, _ := s.flight.Do(key, func() (any, error) {
+		lookup, stop := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Millisecond)
+		defer stop()
+		rows, e := s.db.ActiveEdgeDomains(lookup)
+		if e != nil {
+			return nil, e
+		}
+		data, e := json.Marshal(rows)
+		if e == nil {
+			s.redis.Set(lookup, key, data, 60*time.Second)
+		}
+		return rows, nil
+	})
+	if err != nil {
+		return nil
+	}
+	return v.([]db.VEdgeActiveDomain)
 }

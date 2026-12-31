@@ -17,7 +17,10 @@ type lookup struct {
 	calls int
 }
 
-func (l *lookup) Resolve(context.Context, string) (db.VEdgeShortLink, error) {
+func (l *lookup) Domains(context.Context) []db.VEdgeActiveDomain {
+	return []db.VEdgeActiveDomain{{Hostname: "mnchn.ir", DomainRole: "SHORT_LINK"}}
+}
+func (l *lookup) Resolve(context.Context, string, string) (db.VEdgeShortLink, error) {
 	l.calls++
 	return l.row, l.err
 }
@@ -29,6 +32,7 @@ func TestEdge(t *testing.T) {
 	run := func(method, path string, status int, token bool) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(method, path+"?url=https://evil.example", nil)
+		r.Host = "MnChN.ir:443"
 		h.ServeHTTP(w, r)
 		loc := w.Header().Get("Location")
 		if w.Code != status || strings.Contains(loc, "sms_cid=") != token || strings.Contains(loc, "secret") || strings.Contains(loc, "evil") || strings.Contains(loc, "12345678901") {
