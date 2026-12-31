@@ -165,7 +165,11 @@ func consent(ctx context.Context, q *db.Queries, event db.CRMConsentParams) (raw
 		return nil, e
 	}
 	if n == 1 {
-		if e = q.CRMApplyConsent(ctx, db.CRMApplyConsentParams{Cid: event.ContactID, Eid: event.ConsentEventID}); e != nil {
+		if event.BusinessID.Valid {
+			if e = q.BusinessConsent(ctx, event.ConsentEventID); e != nil {
+				return nil, e
+			}
+		} else if e = q.CRMApplyConsent(ctx, db.CRMApplyConsentParams{Cid: event.ContactID, Eid: event.ConsentEventID}); e != nil {
 			return nil, e
 		}
 	}
@@ -188,13 +192,20 @@ func (s *Service) InboundOptOut(ctx context.Context, v VerifiedSignal) error {
 }
 
 // ReOptIn accepts an authenticated evidence reference bound to the same phone.
-func (s *Service) ReOptIn(ctx context.Context, number, evidencePhone, evidenceID string, at time.Time) error {
+func (s *Service) ReOptIn(ctx context.Context, number, evidencePhone, evidenceID string, at time.Time, business ...string) error {
+	b := ""
+	if len(business) > 0 {
+		b = business[0]
+		if len(business) != 1 || !uid(b).Valid {
+			return invalid
+		}
+	}
 	p, e := phone.Normalize(number)
 	other, oe := phone.Normalize(evidencePhone)
 	if e != nil || oe != nil || other != p || strings.TrimSpace(evidenceID) == "" {
 		return invalid
 	}
-	return s.byPhone(ctx, p, db.CRMConsentParams{EventType: "OPT_IN", Source: "INTERNAL_API", OccurredAt: at, SourceEventKey: mac(s.key, "opt-in", p, evidenceID)})
+	return s.byPhone(ctx, p, db.CRMConsentParams{BusinessID: uid(b), EventType: "OPT_IN", Source: "INTERNAL_API", OccurredAt: at, SourceEventKey: mac(s.key, "opt-in"+b, p, evidenceID)})
 }
 func (s *Service) byPhone(ctx context.Context, number string, event db.CRMConsentParams) error {
 	p, e := phone.Normalize(number)
@@ -202,6 +213,16 @@ func (s *Service) byPhone(ctx context.Context, number string, event db.CRMConsen
 		return invalid
 	}
 	return s.transaction(ctx, func(q *db.Queries) error {
+		if event.BusinessID.Valid {
+			value, _ := event.BusinessID.Value()
+			ok, e := q.BusinessActive(ctx, value.(string))
+			if e != nil {
+				return e
+			}
+			if !ok {
+				return fault("ERR-BIZ-001")
+			}
+		}
 		id, e := q.CRMContactByPhone(ctx, p)
 		if e != nil {
 			return e

@@ -18,6 +18,7 @@ import (
 
 // CampaignPatch carries validated fields for UpdateCampaign.
 type CampaignPatch struct {
+	BusinessID, ShortDomainID *string
 	Name                   *string
 	SegmentID              *string
 	MessageTemplate        *string

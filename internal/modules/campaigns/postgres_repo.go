@@ -116,7 +116,7 @@ func campaignFromSQL(row sqlcgen.Campaign) Campaign {
 			utm = &u
 		}
 	}
-	c := Campaign{
+	c := Campaign{BusinessID: uuidString(row.BusinessID), ShortDomainID: uuidString(row.ShortDomainID),
 		CampaignID:              row.CampaignID,
 		SegmentID:               row.SegmentID,
 		Name:                    row.Name,
@@ -533,7 +533,10 @@ func (r *PostgresRepository) CreateCampaign(ctx context.Context, c Campaign, ide
 	var out Campaign
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		q := sqlcgen.New(tx)
-		row, err := q.CreateCampaign(ctx, sqlcgen.CreateCampaignParams{
+		if _, e := brand(ctx, q, &c); e != nil {
+			return e
+		}
+		row, err := q.CreateCampaign(ctx, sqlcgen.CreateCampaignParams{BusinessID: pgUUIDPtr(c.BusinessID), ShortDomainID: pgUUIDPtr(c.ShortDomainID),
 			CampaignID:             c.CampaignID,
 			SegmentID:              c.SegmentID,
 			Name:                   c.Name,
@@ -638,7 +641,7 @@ func (r *PostgresRepository) UpdateCampaign(ctx context.Context, campaignID stri
 		qEnd = pgTimeFromClock(*patch.QuietEndLocal)
 	}
 
-	row, err := r.q.UpdateCampaignWithVersion(ctx, sqlcgen.UpdateCampaignWithVersionParams{
+	row, err := r.q.UpdateCampaignWithVersion(ctx, sqlcgen.UpdateCampaignWithVersionParams{BusinessID: pgUUIDPtr(patch.BusinessID), ShortDomainID: pgUUIDPtr(patch.ShortDomainID),
 		SegmentID:               pgUUIDPtr(patch.SegmentID),
 		Name:                    pgTextPtr(patch.Name),
 		MessageTemplate:         pgTextPtr(patch.MessageTemplate),
@@ -710,7 +713,14 @@ func (r *PostgresRepository) PrepareSnapshotTx(ctx context.Context, params Prepa
 	if c.ProviderID == nil || c.LineID == nil {
 		return Campaign{}, newFault("ERR-CMP-001", "promotional provider and line must be configured before preparing snapshot")
 	}
-	if c.AttachOpaqueClickToken && c.LandingURL != nil {
+	host, e := brand(ctx, q, &c)
+	if e != nil {
+		return Campaign{}, e
+	}
+	if host != "" {
+		params.ShortLinkBaseURL = "https://" + host
+	}
+	if c.BusinessID == nil && c.AttachOpaqueClickToken && c.LandingURL != nil {
 		if parsedURL, pErr := url.Parse(*c.LandingURL); pErr == nil {
 			active, aErr := q.IsFirstPartyTrackingDomainActive(ctx, strings.ToLower(parsedURL.Hostname()))
 			if aErr != nil {
@@ -735,7 +745,7 @@ func (r *PostgresRepository) PrepareSnapshotTx(ctx context.Context, params Prepa
 	}
 
 	excl := c.ExcludeKnownBlacklisted
-	audience, err := r.materializer.MaterializeSegmentAudience(ctx, tx, crm.SnapshotRequest{
+	audience, err := r.materializer.MaterializeSegmentAudience(ctx, tx, crm.SnapshotRequest{BusinessID: businessKey(c),
 		CampaignID:         c.CampaignID,
 		SegmentID:          c.SegmentID,
 		Revision:           int64(c.SnapshotRevision),
@@ -813,7 +823,7 @@ func (r *PostgresRepository) PrepareSnapshotTx(ctx context.Context, params Prepa
 				}
 			}
 			utmJSON, _ := json.Marshal(utmMap)
-			if err := q.UpsertShortLink(ctx, sqlcgen.UpsertShortLinkParams{
+			if err := q.UpsertShortLink(ctx, sqlcgen.UpsertShortLinkParams{ShortDomainHost: host,
 				ShortCode:           code,
 				CampaignID:          pgUUID(c.CampaignID),
 				CampaignRecipientID: pgUUID(recID),
@@ -954,6 +964,10 @@ func (r *PostgresRepository) ApproveAndLaunchTx(ctx context.Context, params Appr
 		}
 		if err != nil {
 			return err
+		}
+		scoped := campaignFromSQL(lockedRow)
+		if _, e := brand(ctx, q, &scoped); e != nil {
+			return e
 		}
 		if lockedRow.RowVersion != params.ExpectedVersion {
 			return newFault("ERR-SYS-004", "stale ETag / row_version")
@@ -1269,6 +1283,10 @@ func (r *PostgresRepository) ClaimRecipientsAndLedgerEstimates(ctx context.Conte
 	if cRow.Status != sqlcgen.CampaignStatusRUNNING || !cRow.ProviderID.Valid || !cRow.LineID.Valid {
 		return nil, 0, tx.Commit(ctx)
 	}
+	scoped := campaignFromSQL(cRow)
+	if _, e := brand(ctx, q, &scoped); e != nil {
+		return nil, 0, e
+	}
 	provID := *uuidString(cRow.ProviderID)
 	lineID := *uuidString(cRow.LineID)
 	prov, err := q.GetSMSProviderByID(ctx, provID)
@@ -1329,7 +1347,13 @@ func (r *PostgresRepository) ClaimRecipientsAndLedgerEstimates(ctx context.Conte
 	winStart := now.UTC().Add(-DefaultFrequencyWindow)
 	for _, rec := range picked {
 		ct, ok := lockedContacts[strings.ToLower(rec.ContactID)]
-		if !ok || ct.OptOutMarketing || ct.PhoneE164 != rec.PhoneE164 || (cRow.ExcludeKnownBlacklisted && ct.TelecomBlacklisted) {
+		var blocked bool
+		if scoped.BusinessID != nil {
+			if e := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM contact_business_consents WHERE business_id=$1 AND contact_id=$2 AND opted_out)", *scoped.BusinessID, rec.ContactID).Scan(&blocked); e != nil {
+				return nil, 0, e
+			}
+		}
+		if blocked || !ok || ct.OptOutMarketing || ct.PhoneE164 != rec.PhoneE164 || (cRow.ExcludeKnownBlacklisted && ct.TelecomBlacklisted) {
 			if uErr := q.UpdateCampaignRecipientAfterDispatch(ctx, sqlcgen.UpdateCampaignRecipientAfterDispatchParams{
 				DispatchStatus:      "SUPPRESSED",
 				DlrStatus:           sqlcgen.SmsDeliveryStatusEXPIRED,
@@ -1844,4 +1868,74 @@ func sha256OpKey(parts ...string) []byte {
 		_, _ = h.Write([]byte{0})
 	}
 	return h.Sum(nil)
+}
+
+func businessKey(c Campaign) string {
+	if c.BusinessID == nil {
+		return ""
+	}
+	return *c.BusinessID
+}
+func (r *PostgresRepository) ValidateBrand(ctx context.Context, c *Campaign) error {
+	_, e := brand(ctx, r.q, c)
+	return e
+}
+func brand(ctx context.Context, q sqlcgen.Querier, c *Campaign) (string, error) {
+	invalid := newFault("ERR-BIZ-003", "invalid business domain")
+	if c.BusinessID == nil {
+		if c.ShortDomainID != nil {
+			return "", invalid
+		}
+		return "", nil
+	}
+	b := *c.BusinessID
+	if !pgUUIDPtr(c.BusinessID).Valid {
+		return "", newFault("ERR-BIZ-001", "invalid business")
+	}
+	ok, e := q.BusinessActive(ctx, b)
+	if e != nil {
+		return "", e
+	}
+	if !ok {
+		return "", newFault("ERR-BIZ-001", "inactive business")
+	}
+	if c.LineID == nil {
+		return "", newFault("ERR-BIZ-004", "missing line")
+	}
+	ok, e = q.BusinessLine(ctx, sqlcgen.BusinessLineParams{BusinessID: b, SenderLineID: *c.LineID})
+	if e != nil {
+		return "", e
+	}
+	if !ok {
+		return "", newFault("ERR-BIZ-004", "unauthorized line")
+	}
+	id := pgUUIDPtr(c.ShortDomainID)
+	if c.ShortDomainID != nil && !id.Valid {
+		return "", invalid
+	}
+	row, e := q.BusinessRoute(ctx, sqlcgen.BusinessRouteParams{BusinessID: b, DomainID: id})
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", invalid
+	}
+	if e != nil {
+		return "", e
+	}
+	if c.AttachOpaqueClickToken {
+		if c.LandingURL == nil {
+			return "", invalid
+		}
+		u, e := url.Parse(*c.LandingURL)
+		if e != nil {
+			return "", invalid
+		}
+		ok, e = q.BusinessDestination(ctx, sqlcgen.BusinessDestinationParams{BusinessID: b, Hostname: strings.ToLower(u.Hostname())})
+		if e != nil {
+			return "", e
+		}
+		if !ok {
+			return "", invalid
+		}
+	}
+	c.ShortDomainID = &row.DomainID
+	return row.Hostname, nil
 }
