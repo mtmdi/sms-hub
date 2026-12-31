@@ -19,11 +19,12 @@ type ledger struct {
 	at     time.Time
 	seen   map[string]bool
 	events []db.RecordClickParams
+	scoped bool
 	queued int
 }
 
 func (l *ledger) ClickDispatch(context.Context, string) (db.ClickDispatchRow, error) {
-	return db.ClickDispatchRow{DispatchedAt: pgtype.Timestamptz{Time: l.at, Valid: true}}, nil
+	return db.ClickDispatchRow{Scoped: l.scoped, DispatchedAt: pgtype.Timestamptz{Time: l.at, Valid: true}}, nil
 }
 func (l *ledger) ClaimClick(_ context.Context, p db.ClaimClickParams) (int64, error) {
 	key := string(p.DedupKey)
@@ -66,6 +67,11 @@ func TestClickLedger(t *testing.T) {
 	}
 	if len(l.events) != 10 || l.queued != 2 || l.events[0].Os != "iOS" || l.events[1].Os != "Android" {
 		t.Fatal("unexpected aggregation")
+	}
+	l.scoped = true
+	c := ports.Click{ID: ports.NewEventID(), Code: "aBc123", Token: strings.Repeat("a", 32), Class: "HUMAN_CANDIDATE", At: l.at.Add(time.Minute), UA: "Android", Method: "GET"}
+	if e := persist(context.Background(), l, c, "99"); e != nil || len(l.events) != 11 || l.queued != 2 {
+		t.Fatal("unconfigured business must stay first-party only")
 	}
 	if !errors.Is((Worker{}).ingest(context.Background(), []byte("{")), malformed) {
 		t.Fatal("invalid event")

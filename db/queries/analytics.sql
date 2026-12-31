@@ -3,7 +3,8 @@ INSERT INTO event_dedup_keys(namespace,dedup_key,event_at,expires_at)
 VALUES ('CLICK',$1,$2,'infinity') ON CONFLICT DO NOTHING;
 
 -- name: ClickDispatch :one
-SELECT r.dispatched_at,coalesce(d.matomo_site_id_override,b.matomo_site_id,0)::int AS site FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
+SELECT r.dispatched_at,coalesce(d.matomo_site_id_override,b.matomo_site_id,0)::int AS site,
+ (c.business_id IS NOT NULL)::boolean AS scoped FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
 JOIN campaigns c ON c.campaign_id=r.campaign_id LEFT JOIN businesses b ON b.business_id=c.business_id LEFT JOIN business_domains d ON d.domain_id=c.short_domain_id
 WHERE s.short_code=$1 AND s.redacted_at IS NULL;
 

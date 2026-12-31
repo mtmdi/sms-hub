@@ -94,6 +94,9 @@ func persist(ctx context.Context, q db.Querier, c ports.Click, fallback ...strin
 	if row.Bot {
 		return nil
 	}
+	if at.Scoped && at.Site <= 0 {
+		return nil
+	}
 	return q.EnqueueHumanClick(ctx, db.EnqueueHumanClickParams{OutboxID: c.ID, ReferenceAt: pgtype.Timestamptz{Time: row.Observed, Valid: true}, EventKey: forwardKey(row.Digest, at.Site, fallback...)})
 }
 func (w Worker) ingest(ctx context.Context, data []byte) error {
