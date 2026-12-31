@@ -7,7 +7,7 @@ INSERT INTO public.campaigns (
     segment_id,
     name,
     message_template,
-    opt_out_suffix,
+    business_id, short_domain_id, opt_out_suffix,
     landing_url,
     utm_config,
     provider_id,
@@ -30,7 +30,7 @@ INSERT INTO public.campaigns (
     sqlc.arg(segment_id),
     sqlc.arg(name),
     sqlc.arg(message_template),
-    sqlc.arg(opt_out_suffix),
+    sqlc.narg(business_id),sqlc.narg(short_domain_id),sqlc.arg(opt_out_suffix),
     sqlc.arg(landing_url),
     sqlc.arg(utm_config),
     sqlc.arg(provider_id),
@@ -79,6 +79,7 @@ SET
     landing_url = CASE WHEN sqlc.arg(set_landing_url)::boolean THEN sqlc.narg(landing_url)::text ELSE landing_url END,
     utm_config = COALESCE(sqlc.narg(utm_config)::jsonb, utm_config),
     provider_id = CASE WHEN sqlc.arg(set_route)::boolean THEN sqlc.narg(provider_id)::uuid ELSE provider_id END,
+    business_id=sqlc.narg(business_id), short_domain_id=sqlc.narg(short_domain_id),
     line_id = CASE WHEN sqlc.arg(set_route)::boolean THEN sqlc.narg(line_id)::uuid ELSE line_id END,
     quiet_start_local = COALESCE(sqlc.narg(quiet_start_local)::time, quiet_start_local),
     quiet_end_local = COALESCE(sqlc.narg(quiet_end_local)::time, quiet_end_local),
@@ -377,7 +378,7 @@ INSERT INTO public.short_links (
     campaign_id,
     campaign_recipient_id,
     contact_id,
-    destination_url,
+    short_domain_host, destination_url,
     utm_params,
     opaque_click_token,
     projection_revision,
@@ -389,7 +390,7 @@ INSERT INTO public.short_links (
     sqlc.arg(campaign_id),
     sqlc.arg(campaign_recipient_id),
     sqlc.arg(contact_id),
-    sqlc.arg(destination_url),
+    sqlc.arg(short_domain_host), sqlc.arg(destination_url),
     sqlc.arg(utm_params),
     sqlc.arg(opaque_click_token),
     sqlc.arg(projection_revision),
@@ -398,6 +399,7 @@ INSERT INTO public.short_links (
     sqlc.arg(expires_at)
 )
 ON CONFLICT (campaign_recipient_id) DO UPDATE SET
+    short_domain_host = EXCLUDED.short_domain_host,
     destination_url = EXCLUDED.destination_url,
     utm_params = EXCLUDED.utm_params,
     opaque_click_token = EXCLUDED.opaque_click_token,
@@ -426,7 +428,7 @@ WHERE s.campaign_recipient_id = r.campaign_recipient_id
 -- name: PublishEdgeShortLinksForCampaignRevision :exec
 INSERT INTO public.edge_short_links (
     short_code,
-    destination_url,
+    short_domain_host, destination_url,
     utm_params,
     opaque_click_token,
     expires_at,
@@ -435,7 +437,7 @@ INSERT INTO public.edge_short_links (
 )
 SELECT
     s.short_code,
-    s.destination_url,
+    s.short_domain_host, s.destination_url,
     s.utm_params,
     s.opaque_click_token,
     s.expires_at,
@@ -448,6 +450,7 @@ WHERE s.campaign_id = sqlc.arg(campaign_id)
   AND s.revoked_at IS NULL
   AND s.redacted_at IS NULL
 ON CONFLICT (short_code) DO UPDATE SET
+    short_domain_host = EXCLUDED.short_domain_host,
     destination_url = EXCLUDED.destination_url,
     utm_params = EXCLUDED.utm_params,
     opaque_click_token = EXCLUDED.opaque_click_token,

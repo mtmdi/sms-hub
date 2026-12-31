@@ -9,6 +9,6 @@ SELECT
     opaque_click_token,
     expires_at
 FROM public.v_edge_short_links
-WHERE short_code = sqlc.arg(short_code)
+WHERE (short_domain_host=sqlc.arg(host)::text OR short_domain_host='') AND short_code=sqlc.arg(short_code)
   AND (expires_at IS NULL OR expires_at > NOW())
 LIMIT 1;

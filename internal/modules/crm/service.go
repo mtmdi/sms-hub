@@ -24,6 +24,7 @@ const (
 )
 
 type request struct {
+	business                            string
 	kind, method, actor, id, key, match string
 	body                                object
 	query                               url.Values
@@ -75,7 +76,25 @@ func (s *Service) execute(ctx context.Context, r request) (raw, error) {
 			return err
 		}
 		var err error
+		if r.business != "" {
+			var exists bool
+			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM businesses WHERE business_id=$1)", r.business).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				return fault("ERR-BIZ-001")
+			}
+		}
 		result, err = s.apply(ctx, tx, r)
+		if err == nil && r.business != "" && r.kind == optout {
+			err = tx.QueryRow(ctx, "SELECT $1::jsonb || jsonb_build_object('business_id',business_id,'opt_out_marketing',event_type='OPT_OUT','opt_out_at',occurred_at) FROM consent_audit_logs WHERE consent_event_id=($1::jsonb->>'consent_event_id')::uuid AND business_id=$2", []byte(result), r.business).Scan(&result)
+		}
+		if err == nil && r.business != "" && r.kind == contacts && r.method == "GET" {
+			list := r.id == ""
+			err = tx.QueryRow(ctx, `WITH src AS (SELECT value AS c,ordinality FROM jsonb_array_elements(CASE WHEN $3 THEN $1::jsonb->'data' ELSE jsonb_build_array($1::jsonb) END) WITH ORDINALITY),
+ data AS (SELECT jsonb_agg(c||jsonb_build_object('business_id',$2::uuid,'effective_opt_out_marketing',(c->>'opt_out_marketing')::boolean OR coalesce(b.opted_out,false)) ORDER BY ordinality) a FROM src LEFT JOIN contact_business_consents b ON b.contact_id=(c->>'contact_id')::uuid AND b.business_id=$2)
+ SELECT CASE WHEN $3 THEN jsonb_set($1::jsonb,'{data}',coalesce(a,'[]')) ELSE a->0 END FROM data`, []byte(result), r.business, list).Scan(&result)
+		}
 		return err
 	})
 	if errors.Is(e, pgx.ErrNoRows) {
@@ -107,7 +126,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, r request) (raw, error) 
 		if e != nil {
 			return nil, e
 		}
-		return preview(ctx, tx, c)
+		return preview(ctx, tx, c, r.business)
 	}
 	id := r.id
 	var old object
@@ -148,7 +167,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, r request) (raw, error) 
 	var result raw
 	var err error
 	if r.kind == optout {
-		result, err = consent(ctx, q, db.CRMConsentParams{ContactID: id, ConsentEventID: uuid(), OccurredAt: time.Now().UTC(), ActorUserID: uid(r.actor), Source: "ADMIN", EventType: "OPT_OUT", SourceEventKey: keys[0]})
+		result, err = consent(ctx, q, db.CRMConsentParams{BusinessID: uid(r.business), ContactID: id, ConsentEventID: uuid(), OccurredAt: time.Now().UTC(), ActorUserID: uid(r.actor), Source: "ADMIN", EventType: "OPT_OUT", SourceEventKey: keys[0]})
 	} else {
 		result, err = save(ctx, q, r, id, old)
 	}

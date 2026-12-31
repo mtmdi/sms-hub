@@ -13,6 +13,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const businessConsent = `-- name: BusinessConsent :exec
+INSERT INTO contact_business_consents(contact_id,business_id,opted_out,opted_out_at,updated_at)
+SELECT contact_id,business_id,event_type='OPT_OUT',CASE WHEN event_type='OPT_OUT' THEN occurred_at END,occurred_at
+FROM consent_audit_logs WHERE consent_event_id=$1
+ON CONFLICT(contact_id,business_id) DO UPDATE SET opted_out=excluded.opted_out,opted_out_at=excluded.opted_out_at,updated_at=excluded.updated_at
+WHERE contact_business_consents.updated_at<=excluded.updated_at
+`
+
+func (q *Queries) BusinessConsent(ctx context.Context, consentEventID string) error {
+	_, err := q.db.Exec(ctx, businessConsent, consentEventID)
+	return err
+}
+
 const cRMActiveTag = `-- name: CRMActiveTag :one
 SELECT tag_id FROM tags WHERE slug=$1 AND deleted_at IS NULL FOR SHARE
 `
@@ -167,8 +180,8 @@ func (q *Queries) CRMAudit(ctx context.Context, arg CRMAuditParams) error {
 }
 
 const cRMConsent = `-- name: CRMConsent :execrows
-INSERT INTO consent_audit_logs(consent_event_id,contact_id,event_type,source,inbound_channel,keyword_normalized,provider_id,raw_inbound_id,source_event_key,actor_user_id,occurred_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(source_event_key) DO NOTHING
+INSERT INTO consent_audit_logs(consent_event_id,contact_id,event_type,source,inbound_channel,keyword_normalized,provider_id,raw_inbound_id,source_event_key,actor_user_id,occurred_at,business_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(source_event_key) DO NOTHING
 `
 
 type CRMConsentParams struct {
@@ -183,6 +196,7 @@ type CRMConsentParams struct {
 	SourceEventKey    []byte      `json:"source_event_key"`
 	ActorUserID       pgtype.UUID `json:"actor_user_id"`
 	OccurredAt        time.Time   `json:"occurred_at"`
+	BusinessID        pgtype.UUID `json:"business_id"`
 }
 
 func (q *Queries) CRMConsent(ctx context.Context, arg CRMConsentParams) (int64, error) {
@@ -198,6 +212,7 @@ func (q *Queries) CRMConsent(ctx context.Context, arg CRMConsentParams) (int64, 
 		arg.SourceEventKey,
 		arg.ActorUserID,
 		arg.OccurredAt,
+		arg.BusinessID,
 	)
 	if err != nil {
 		return 0, err

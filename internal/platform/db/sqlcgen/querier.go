@@ -13,9 +13,15 @@ import (
 
 type Querier interface {
 	ActivateShortLinksForCampaignRevision(ctx context.Context, arg ActivateShortLinksForCampaignRevisionParams) error
+	ActiveEdgeDomains(ctx context.Context) ([]VEdgeActiveDomain, error)
 	AdvanceCampaignAttemptPollSchedule(ctx context.Context, arg AdvanceCampaignAttemptPollScheduleParams) error
 	AggregateCostReport(ctx context.Context, arg AggregateCostReportParams) (AggregateCostReportRow, error)
 	ApproveAndLaunchCampaign(ctx context.Context, arg ApproveAndLaunchCampaignParams) (Campaign, error)
+	BusinessActive(ctx context.Context, businessID string) (bool, error)
+	BusinessConsent(ctx context.Context, consentEventID string) error
+	BusinessDestination(ctx context.Context, arg BusinessDestinationParams) (bool, error)
+	BusinessLine(ctx context.Context, arg BusinessLineParams) (bool, error)
+	BusinessRoute(ctx context.Context, arg BusinessRouteParams) (BusinessRouteRow, error)
 	CRMActiveTag(ctx context.Context, slug string) (string, error)
 	CRMApplyConsent(ctx context.Context, arg CRMApplyConsentParams) error
 	CRMArchiveSegment(ctx context.Context, arg CRMArchiveSegmentParams) (int64, error)
@@ -56,7 +62,7 @@ type Querier interface {
 	ClaimCampaignRecipientsBatch(ctx context.Context, arg ClaimCampaignRecipientsBatchParams) ([]ClaimCampaignRecipientsBatchRow, error)
 	ClaimClick(ctx context.Context, arg ClaimClickParams) (int64, error)
 	ClaimMessageOutboxBatch(ctx context.Context, arg ClaimMessageOutboxBatchParams) ([]ClaimMessageOutboxBatchRow, error)
-	ClickDispatch(ctx context.Context, shortCode string) (pgtype.Timestamptz, error)
+	ClickDispatch(ctx context.Context, shortCode string) (ClickDispatchRow, error)
 	ClickGroups(ctx context.Context, arg ClickGroupsParams) ([]ClickGroupsRow, error)
 	CloseOpenTariffWindow(ctx context.Context, arg CloseOpenTariffWindowParams) error
 	CompleteCampaign(ctx context.Context, arg CompleteCampaignParams) (Campaign, error)
@@ -86,7 +92,7 @@ type Querier interface {
 	GetDefaultPromotionalProviderAndLine(ctx context.Context) (GetDefaultPromotionalProviderAndLineRow, error)
 	// Edge DMZ short-link resolution query.
 	// Reads STRICTLY from public.v_edge_short_links via smshub_*_edge_ro (zero PII).
-	GetEdgeShortLinkByCode(ctx context.Context, shortCode string) (VEdgeShortLink, error)
+	GetEdgeShortLinkByCode(ctx context.Context, arg GetEdgeShortLinkByCodeParams) (VEdgeShortLink, error)
 	GetEffectiveProviderTariff(ctx context.Context, arg GetEffectiveProviderTariffParams) (ProviderTariff, error)
 	GetExistingCampaignDLREventByDedup(ctx context.Context, dedupKey []byte) (GetExistingCampaignDLREventByDedupRow, error)
 	GetOTPClientAppByAPIKeyHash(ctx context.Context, arg GetOTPClientAppByAPIKeyHashParams) (GetOTPClientAppByAPIKeyHashRow, error)
@@ -143,7 +149,7 @@ type Querier interface {
 	PauseCampaign(ctx context.Context, arg PauseCampaignParams) (Campaign, error)
 	PublishEdgeShortLinksForCampaignRevision(ctx context.Context, arg PublishEdgeShortLinksForCampaignRevisionParams) error
 	RecordClick(ctx context.Context, arg RecordClickParams) (int64, error)
-	ResolveEdgeCode(ctx context.Context, shortCode string) (VEdgeShortLink, error)
+	ResolveEdgeCode(ctx context.Context, arg ResolveEdgeCodeParams) (VEdgeShortLink, error)
 	ResumeCampaign(ctx context.Context, arg ResumeCampaignParams) (Campaign, error)
 	RevokeStaleShortLinksForCampaign(ctx context.Context, arg RevokeStaleShortLinksForCampaignParams) error
 	TrackingAudit(ctx context.Context, arg TrackingAuditParams) error

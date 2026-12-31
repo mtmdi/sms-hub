@@ -3,14 +3,16 @@ INSERT INTO event_dedup_keys(namespace,dedup_key,event_at,expires_at)
 VALUES ('CLICK',$1,$2,'infinity') ON CONFLICT DO NOTHING;
 
 -- name: ClickDispatch :one
-SELECT r.dispatched_at FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
+SELECT r.dispatched_at,coalesce(d.matomo_site_id_override,b.matomo_site_id,0)::int AS site,
+ (c.business_id IS NOT NULL)::boolean AS scoped FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
+JOIN campaigns c ON c.campaign_id=r.campaign_id LEFT JOIN businesses b ON b.business_id=c.business_id LEFT JOIN business_domains d ON d.domain_id=c.short_domain_id
 WHERE s.short_code=$1 AND s.redacted_at IS NULL;
 
 -- name: RecordClick :execrows
 INSERT INTO click_events(clicked_at,event_id,dedup_key,short_code,campaign_id,campaign_recipient_id,contact_id,
- client_ip_hash,user_agent,http_method,device_family,os_family,is_suspected_bot,bot_reason,delta_from_dispatch_sec)
+ business_id,client_ip_hash,user_agent,http_method,device_family,os_family,is_suspected_bot,bot_reason,delta_from_dispatch_sec)
 SELECT sqlc.arg(observed)::timestamptz,sqlc.arg(eid)::uuid,sqlc.arg(digest)::bytea,s.short_code,r.campaign_id,r.campaign_recipient_id,r.contact_id,
- sqlc.arg(ip)::bytea,sqlc.arg(ua)::text,sqlc.arg(method)::text,sqlc.arg(device)::text,sqlc.arg(os)::text,sqlc.arg(bot)::bool,nullif(sqlc.arg(reason)::text,''),extract(epoch FROM (sqlc.arg(observed)::timestamptz-r.dispatched_at))
+ (SELECT business_id FROM campaigns WHERE campaign_id=r.campaign_id),sqlc.arg(ip)::bytea,sqlc.arg(ua)::text,sqlc.arg(method)::text,sqlc.arg(device)::text,sqlc.arg(os)::text,sqlc.arg(bot)::bool,nullif(sqlc.arg(reason)::text,''),extract(epoch FROM (sqlc.arg(observed)::timestamptz-r.dispatched_at))
 FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
 WHERE s.short_code = sqlc.arg(code)::text AND s.redacted_at IS NULL;
 

@@ -2,6 +2,7 @@ package crm
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -44,16 +45,25 @@ type Preview struct {
 	Reachable   int64 `json:"reachable_estimate"`
 }
 
-func preview(ctx context.Context, tx pgx.Tx, c filterast.CompiledQuery) (raw, error) {
+func suppression(c *filterast.CompiledQuery, b string) string {
+	if b == "" {
+		return "c.opt_out_marketing"
+	}
+	c.Args = append(c.Args, b)
+	return fmt.Sprintf("(c.opt_out_marketing OR EXISTS(SELECT FROM contact_business_consents bc WHERE bc.contact_id=c.contact_id AND bc.business_id=$%d AND bc.opted_out))", len(c.Args))
+}
+func preview(ctx context.Context, tx pgx.Tx, c filterast.CompiledQuery, b string) (raw, error) {
+	excluded := suppression(&c, b)
 	var p Preview
-	e := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE c.opt_out_marketing),
- count(*) FILTER(WHERE NOT c.opt_out_marketing AND c.telecom_blacklisted)
+	e := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE `+excluded+`),
+ count(*) FILTER(WHERE NOT `+excluded+` AND c.telecom_blacklisted)
  FROM contacts c WHERE c.deleted_at IS NULL AND (`+c.WhereSQL+")", c.Args...).Scan(&p.Matched, &p.Excluded, &p.Blacklisted)
 	p.Reachable = p.Matched - p.Excluded - p.Blacklisted
 	return encode(p), e
 }
 
 type SnapshotRequest struct {
+	BusinessID               string
 	CampaignID, SegmentID    string
 	Revision, SegmentVersion int64
 	At                       time.Time
@@ -148,7 +158,8 @@ func (s *Service) MaterializeSegmentAudience(ctx context.Context, tx pgx.Tx, r S
 	if e != nil {
 		return Audience{}, e
 	}
-	rows, e := tx.Query(ctx, `SELECT to_jsonb(c) FROM contacts c WHERE c.deleted_at IS NULL AND NOT c.opt_out_marketing AND (`+c.WhereSQL+") ORDER BY c.contact_id ASC", c.Args...)
+	excluded := suppression(&c, r.BusinessID)
+	rows, e := tx.Query(ctx, `SELECT to_jsonb(c) FROM contacts c WHERE c.deleted_at IS NULL AND NOT `+excluded+` AND (`+c.WhereSQL+") ORDER BY c.contact_id ASC", c.Args...)
 	if e != nil {
 		return Audience{}, e
 	}

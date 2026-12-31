@@ -79,6 +79,12 @@ func newFault(code, detail string, fields ...FieldError) *Fault {
 
 func catalogMeta(code string) (int, string, string) {
 	switch code {
+	case "ERR-BIZ-001":
+		return 404, "urn:crm:problem:biz:001", "Business unavailable"
+	case "ERR-BIZ-003":
+		return 422, "urn:crm:problem:biz:003", "Invalid business domain"
+	case "ERR-BIZ-004":
+		return 422, "urn:crm:problem:biz:004", "Unauthorized sender line"
 	case "ERR-AUTH-001":
 		return http.StatusUnauthorized, "urn:crm:problem:auth:001", "Unauthorized"
 	case "ERR-AUTH-002":
@@ -172,6 +178,8 @@ type BlacklistWarning struct {
 
 // CreateCampaignRequest matches OpenAPI CreateCampaignRequest.
 type CreateCampaignRequest struct {
+	BusinessID              *string    `json:"business_id,omitempty"`
+	ShortDomainID           *string    `json:"short_domain_id,omitempty"`
 	Name                   string     `json:"name"`
 	SegmentID              string     `json:"segment_id"`
 	MessageTemplate        string     `json:"message_template"`
@@ -190,6 +198,8 @@ type CreateCampaignRequest struct {
 
 // UpdateCampaignRequest matches OpenAPI UpdateCampaignRequest.
 type UpdateCampaignRequest struct {
+	BusinessID              *string    `json:"business_id,omitempty"`
+	ShortDomainID           *string    `json:"short_domain_id,omitempty"`
 	Name                   *string    `json:"name,omitempty"`
 	SegmentID              *string    `json:"segment_id,omitempty"`
 	MessageTemplate        *string    `json:"message_template,omitempty"`
@@ -218,6 +228,8 @@ type ApproveAndLaunchRequest struct {
 
 // Campaign matches OpenAPI Campaign schema verbatim.
 type Campaign struct {
+	BusinessID              *string           `json:"business_id,omitempty"`
+	ShortDomainID           *string           `json:"short_domain_id,omitempty"`
 	CampaignID             string            `json:"campaign_id"`
 	SegmentID              string            `json:"segment_id"`
 	Name                   string            `json:"name"`

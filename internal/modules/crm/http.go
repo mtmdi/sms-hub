@@ -147,6 +147,13 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 		return x, bad
 	}
 	x.query = params
+	if ep.kind == contacts && ep.method == "GET" && params.Has("business_id") {
+		if len(params["business_id"]) != 1 || !uid(params.Get("business_id")).Valid {
+			return x, bad
+		}
+		x.business = params.Get("business_id")
+		params.Del("business_id")
+	}
 	for _, name := range []string{"contact_id", "segment_id", "attribute_key"} {
 		if id := chi.URLParam(r, name); id != "" {
 			if name == "attribute_key" {
@@ -160,7 +167,7 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 		}
 	}
 	if ep.method == "GET" {
-		if x.id != "" && r.URL.RawQuery != "" {
+		if x.id != "" && len(params) != 0 {
 			return x, bad
 		}
 		return x, nil
@@ -209,7 +216,15 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 	case segments:
 		allowed = "name filter_ast ast_schema_version"
 	case previewOp:
-		allowed = "filter_ast ast_schema_version"
+		allowed = "filter_ast ast_schema_version business_id"
+	case optout:
+		allowed = "business_id"
+	}
+	if b, ok := x.body["business_id"]; ok {
+		x.business = str(b)
+		if !uid(x.business).Valid {
+			return x, invalid
+		}
 	}
 	if e = fields(x.body, allowed); e != nil {
 		return x, e
@@ -226,7 +241,7 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 }
 
 var statuses = map[fault]int{
-	bad: 400, conflict: 409, busy: 409, stale: 412, missing: 428, invalid: 422, "ERR-SYS-005": 415, "ERR-SYS-008": 429, "ERR-SYS-009": 500, "ERR-SYS-010": 503,
+	"ERR-BIZ-001": 404, bad: 400, conflict: 409, busy: 409, stale: 412, missing: 428, invalid: 422, "ERR-SYS-005": 415, "ERR-SYS-008": 429, "ERR-SYS-009": 500, "ERR-SYS-010": 503,
 	"ERR-CRM-001": 409, "ERR-CRM-002": 404, incompatible: 422, "ERR-CRM-004": 409, "ERR-CRM-005": 404, badAST: 422, "ERR-CRM-007": 404,
 }
 

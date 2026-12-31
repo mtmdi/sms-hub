@@ -9,13 +9,42 @@ import (
 	"context"
 )
 
-const resolveEdgeCode = `-- name: ResolveEdgeCode :one
-SELECT short_code,destination_url,utm_params,opaque_click_token,expires_at
-FROM public.v_edge_short_links WHERE short_code=$1
+const activeEdgeDomains = `-- name: ActiveEdgeDomains :many
+SELECT hostname,domain_role FROM public.v_edge_active_domains
 `
 
-func (q *Queries) ResolveEdgeCode(ctx context.Context, shortCode string) (VEdgeShortLink, error) {
-	row := q.db.QueryRow(ctx, resolveEdgeCode, shortCode)
+func (q *Queries) ActiveEdgeDomains(ctx context.Context) ([]VEdgeActiveDomain, error) {
+	rows, err := q.db.Query(ctx, activeEdgeDomains)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VEdgeActiveDomain{}
+	for rows.Next() {
+		var i VEdgeActiveDomain
+		if err := rows.Scan(&i.Hostname, &i.DomainRole); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resolveEdgeCode = `-- name: ResolveEdgeCode :one
+SELECT short_code,destination_url,utm_params,opaque_click_token,expires_at
+FROM public.v_edge_short_links WHERE (short_domain_host=$1::text OR short_domain_host='') AND short_code=$2
+`
+
+type ResolveEdgeCodeParams struct {
+	Host      string `json:"host"`
+	ShortCode string `json:"short_code"`
+}
+
+func (q *Queries) ResolveEdgeCode(ctx context.Context, arg ResolveEdgeCodeParams) (VEdgeShortLink, error) {
+	row := q.db.QueryRow(ctx, resolveEdgeCode, arg.Host, arg.ShortCode)
 	var i VEdgeShortLink
 	err := row.Scan(
 		&i.ShortCode,

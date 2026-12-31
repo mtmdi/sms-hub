@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-businesses test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -100,6 +100,10 @@ test-domain:
 		printf 'FAIL: domain coverage %s%% is below 95.0%%\n' "$$total" >&2; exit 1; }; \
 	"$(GO)" test -run='^$$' -fuzz=FuzzNormalizePhone -fuzztime=3s ./internal/domain/phone; \
 	"$(GO)" test -run='^$$' -fuzz=FuzzCompileFilterAST -fuzztime=3s ./internal/domain/filterast
+
+test-businesses:
+	"$(GO)" test -race -count=1 ./internal/modules/businesses/...
+	@if test -n "$${SMSHUB_DISPOSABLE_PG_URL:-}"; then "$(GO)" test -race -count=1 -run TestBusinessConsent ./internal/modules/crm/...; fi
 
 test-crm:
 	"$(GO)" test -race -count=1 ./internal/modules/crm/...

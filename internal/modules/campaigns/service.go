@@ -89,7 +89,7 @@ func (s *Service) validateCampaignRoute(ctx context.Context, providerID, lineID 
 	return providerID, lineID, nil
 }
 
-func (s *Service) validateLandingAndToken(ctx context.Context, hasShortLink bool, landingURL *string, utm *UtmConfig, attachToken bool) error {
+func (s *Service) validateLandingAndToken(ctx context.Context, hasShortLink bool, landingURL *string, utm *UtmConfig, attachToken bool, scoped ...bool) error {
 	if hasShortLink && (landingURL == nil || strings.TrimSpace(*landingURL) == "") {
 		return newFault("ERR-CMP-001", "landing_url is required when message_template contains {{short_link}}", FieldError{
 			Field: "/landing_url", Reason: "required with {{short_link}}", Code: "MISSING_LANDING_URL",
@@ -107,7 +107,7 @@ func (s *Service) validateLandingAndToken(ctx context.Context, hasShortLink bool
 				Field: "/landing_url", Reason: "invalid or non-https landing_url", Code: "INVALID_LANDING_URL",
 			})
 		}
-		if attachToken {
+		if attachToken && (len(scoped) == 0 || !scoped[0]) {
 			active, err := s.repo.IsFirstPartyTrackingDomainActive(ctx, strings.ToLower(u.Hostname()))
 			if err != nil {
 				return err
@@ -118,7 +118,7 @@ func (s *Service) validateLandingAndToken(ctx context.Context, hasShortLink bool
 				})
 			}
 		}
-	} else if attachToken {
+	} else if attachToken && (len(scoped) == 0 || !scoped[0]) {
 		return newFault("ERR-CMP-001", "attach_opaque_click_token=true requires an allowlisted HTTPS landing_url", FieldError{
 			Field: "/attach_opaque_click_token", Reason: "missing landing_url", Code: "DISALLOWED_CLICK_TOKEN_DOMAIN",
 		})
@@ -169,7 +169,7 @@ func (s *Service) CreateCampaign(ctx context.Context, actor Actor, idempotencyKe
 	}
 
 	attachTok := req.AttachOpaqueClickToken != nil && *req.AttachOpaqueClickToken
-	if err := s.validateLandingAndToken(ctx, parsed.HasShortLink(), req.LandingURL, req.UtmConfig, attachTok); err != nil {
+	if err := s.validateLandingAndToken(ctx, parsed.HasShortLink(), req.LandingURL, req.UtmConfig, attachTok, req.BusinessID != nil); err != nil {
 		return Campaign{}, false, err
 	}
 
@@ -186,6 +186,9 @@ func (s *Service) CreateCampaign(ctx context.Context, actor Actor, idempotencyKe
 	}
 
 	provID, lineID, err := s.validateCampaignRoute(ctx, req.ProviderID, req.LineID)
+	if err != nil && req.BusinessID != nil {
+		return Campaign{}, false, newFault("ERR-BIZ-004", "invalid line")
+	}
 	if err != nil {
 		return Campaign{}, false, err
 	}
@@ -196,7 +199,7 @@ func (s *Service) CreateCampaign(ctx context.Context, actor Actor, idempotencyKe
 	}
 
 	now := s.cfg.NowFn().UTC()
-	c := Campaign{
+	c := Campaign{BusinessID: req.BusinessID, ShortDomainID: req.ShortDomainID,
 		CampaignID:              newUUIDv7(),
 		SegmentID:               req.SegmentID,
 		Name:                    name,
@@ -292,7 +295,17 @@ func (s *Service) UpdateCampaign(ctx context.Context, actor Actor, campaignID st
 	if req.UtmConfig != nil {
 		utm = req.UtmConfig
 	}
-	if err := s.validateLandingAndToken(ctx, parsed.HasShortLink(), landing, utm, attachTok); err != nil {
+	business, domain := cur.BusinessID, cur.ShortDomainID
+	if req.BusinessID != nil {
+		if business == nil || *business != *req.BusinessID {
+			domain = nil
+		}
+		business = req.BusinessID
+	}
+	if req.ShortDomainID != nil {
+		domain = req.ShortDomainID
+	}
+	if err := s.validateLandingAndToken(ctx, parsed.HasShortLink(), landing, utm, attachTok, business != nil); err != nil {
 		return Campaign{}, false, err
 	}
 
@@ -324,6 +337,9 @@ func (s *Service) UpdateCampaign(ctx context.Context, actor Actor, campaignID st
 	var provID, lineID *string
 	if req.HasRoute {
 		provID, lineID, err = s.validateCampaignRoute(ctx, req.ProviderID, req.LineID)
+		if err != nil && business != nil {
+			return Campaign{}, false, newFault("ERR-BIZ-004", "invalid line")
+		}
 		if err != nil {
 			return Campaign{}, false, err
 		}
@@ -358,11 +374,28 @@ func (s *Service) UpdateCampaign(ctx context.Context, actor Actor, campaignID st
 			setNextRun = true
 		}
 	}
-	if cur.Status == "READY_FOR_APPROVAL" && (req.MessageTemplate != nil || req.SegmentID != nil || req.HasRoute || req.HasLandingURL || req.ExcludeKnownBlacklisted != nil) {
+	if cur.Status == "READY_FOR_APPROVAL" && (req.BusinessID != nil || req.ShortDomainID != nil || req.AttachOpaqueClickToken != nil || req.MessageTemplate != nil || req.SegmentID != nil || req.HasRoute || req.HasLandingURL || req.ExcludeKnownBlacklisted != nil) {
 		rePrepare = true
 	}
 
-	patch := CampaignPatch{
+	effectiveLine := cur.LineID
+	if req.HasRoute {
+		effectiveLine = lineID
+	}
+	if business != nil || domain != nil {
+		scoped := Campaign{BusinessID: business, ShortDomainID: domain, LandingURL: landing, LineID: effectiveLine, AttachOpaqueClickToken: attachTok}
+		validator, ok := s.repo.(interface {
+			ValidateBrand(context.Context, *Campaign) error
+		})
+		if !ok {
+			return Campaign{}, false, newFault("ERR-BIZ-001", "scope unavailable")
+		}
+		if err := validator.ValidateBrand(ctx, &scoped); err != nil {
+			return Campaign{}, false, err
+		}
+		domain = scoped.ShortDomainID
+	}
+	patch := CampaignPatch{BusinessID: business, ShortDomainID: domain,
 		Name:                    req.Name,
 		SegmentID:               req.SegmentID,
 		MessageTemplate:         req.MessageTemplate,
