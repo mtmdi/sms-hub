@@ -709,6 +709,40 @@ type AuditLog struct {
 	CreatedAt    time.Time       `json:"created_at"`
 }
 
+type Business struct {
+	BusinessID       string      `json:"business_id"`
+	Code             string      `json:"code"`
+	NameFa           string      `json:"name_fa"`
+	Status           string      `json:"status"`
+	MatomoSiteID     pgtype.Int4 `json:"matomo_site_id"`
+	MatomoTokenRef   pgtype.Text `json:"matomo_token_ref"`
+	DefaultUtmSource string      `json:"default_utm_source"`
+	IsDefault        bool        `json:"is_default"`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
+}
+
+type BusinessDomain struct {
+	DomainID             string             `json:"domain_id"`
+	BusinessID           string             `json:"business_id"`
+	Hostname             string             `json:"hostname"`
+	DomainRole           string             `json:"domain_role"`
+	IsPrimary            bool               `json:"is_primary"`
+	Status               string             `json:"status"`
+	MatomoSiteIDOverride pgtype.Int4        `json:"matomo_site_id_override"`
+	TlsStatus            string             `json:"tls_status"`
+	VerifiedAt           pgtype.Timestamptz `json:"verified_at"`
+	CreatedAt            time.Time          `json:"created_at"`
+	UpdatedAt            time.Time          `json:"updated_at"`
+}
+
+type BusinessSenderLine struct {
+	BusinessID   string    `json:"business_id"`
+	SenderLineID string    `json:"sender_line_id"`
+	IsDefault    bool      `json:"is_default"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
 type Campaign struct {
 	CampaignID               string             `json:"campaign_id"`
 	SegmentID                string             `json:"segment_id"`
@@ -752,6 +786,8 @@ type Campaign struct {
 	CreatedAt                time.Time          `json:"created_at"`
 	UpdatedAt                time.Time          `json:"updated_at"`
 	DeletedAt                pgtype.Timestamptz `json:"deleted_at"`
+	BusinessID               pgtype.UUID        `json:"business_id"`
+	ShortDomainID            pgtype.UUID        `json:"short_domain_id"`
 }
 
 type CampaignRecipient struct {
@@ -797,6 +833,7 @@ type ClickEvent struct {
 	DeltaFromDispatchSec pgtype.Numeric     `json:"delta_from_dispatch_sec"`
 	MatomoForwardedAt    pgtype.Timestamptz `json:"matomo_forwarded_at"`
 	IngestedAt           time.Time          `json:"ingested_at"`
+	BusinessID           pgtype.UUID        `json:"business_id"`
 }
 
 type ConsentAuditLog struct {
@@ -812,6 +849,7 @@ type ConsentAuditLog struct {
 	ActorUserID       pgtype.UUID `json:"actor_user_id"`
 	OccurredAt        time.Time   `json:"occurred_at"`
 	RecordedAt        time.Time   `json:"recorded_at"`
+	BusinessID        pgtype.UUID `json:"business_id"`
 }
 
 type Contact struct {
@@ -836,6 +874,14 @@ type Contact struct {
 	CreatedAt            time.Time          `json:"created_at"`
 	UpdatedAt            time.Time          `json:"updated_at"`
 	DeletedAt            pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type ContactBusinessConsent struct {
+	ContactID  string             `json:"contact_id"`
+	BusinessID string             `json:"business_id"`
+	OptedOut   bool               `json:"opted_out"`
+	OptedOutAt pgtype.Timestamptz `json:"opted_out_at"`
+	UpdatedAt  time.Time          `json:"updated_at"`
 }
 
 type ContactTag struct {
@@ -865,6 +911,7 @@ type EdgeShortLink struct {
 	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
 	IsActive           bool               `json:"is_active"`
 	ProjectionRevision int64              `json:"projection_revision"`
+	ShortDomainHost    string             `json:"short_domain_host"`
 }
 
 type EventDedupKey struct {
@@ -1067,6 +1114,7 @@ type OtpClientApp struct {
 	IsActive               bool             `json:"is_active"`
 	CreatedAt              time.Time        `json:"created_at"`
 	UpdatedAt              time.Time        `json:"updated_at"`
+	BusinessID             pgtype.UUID      `json:"business_id"`
 }
 
 type OtpDispatch struct {
@@ -1156,6 +1204,7 @@ type ShortLink struct {
 	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
 	RedactedAt          pgtype.Timestamptz `json:"redacted_at"`
+	ShortDomainHost     string             `json:"short_domain_host"`
 }
 
 type SmsCostLedger struct {
@@ -1297,6 +1346,11 @@ type Tag struct {
 	LabelFa   string             `json:"label_fa"`
 	CreatedAt time.Time          `json:"created_at"`
 	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type VEdgeActiveDomain struct {
+	Hostname   string `json:"hostname"`
+	DomainRole string `json:"domain_role"`
 }
 
 type VEdgeShortLink struct {
