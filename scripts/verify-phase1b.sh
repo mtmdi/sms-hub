@@ -49,13 +49,41 @@ openapi["paths"].each do |p, methods|
     ops << spec["operationId"]
   end
 end
-abort("ERROR: expected 51 HTTP operations in OpenAPI, got #{ops.size}") unless ops.size == 51
+abort("ERROR: expected 61 HTTP operations in OpenAPI, got #{ops.size}") unless ops.size == 61
 
 spec03 = File.read("docs/specs/03-api-contracts-and-errors.md", encoding: "UTF-8")
 spec_errs = spec03.scan(/\bERR-[A-Z]+-\d{3}\b/).uniq.sort
 oa_errs = (openapi.dig("components", "schemas", "ErrorCode", "enum") || []).sort
 abort("ERROR: OpenAPI ErrorCode count #{oa_errs.size} != SPEC-03 #{spec_errs.size}") unless oa_errs == spec_errs
 
+abort("duplicate operation IDs") unless ops.uniq.size == 61
+biz_ids = (1..10).map { |n| format("API-BIZ-%02d", n) }
+abort("business operations missing") unless ops.grep(/^API-BIZ-/).sort == biz_ids
+catalog = openapi.fetch("x-error-catalog")
+abort("orphan problem codes") unless oa_errs.uniq.size == 60 && oa_errs == catalog.keys.sort
+biz_ops = openapi["paths"].values.flat_map(&:values).select { |op| biz_ids.include?(op["operationId"]) }
+oa_errs.grep(/^ERR-BIZ-/).each do |code|
+  abort("unused business problem #{code}") unless biz_ops.any? { |op| op["description"].include?(code) }
+end
+
+biz_paths = openapi.fetch("paths").select { |path, _| path.start_with?("/api/v1/businesses") }
+biz_paths.each do |path, methods|
+  methods.each do |method, operation|
+    next if method == "parameters"
+    abort("business operation mismatch") unless biz_ids.include?(operation["operationId"])
+    params = operation.fetch("parameters").map { |param| param.fetch("$ref", "").split("/").last }
+    abort("missing idempotency key") if method == "post" && !params.include?("IdempotencyKey")
+    abort("missing problem response") unless operation.dig("responses", "default", "$ref") == "#/components/responses/ProblemResponse"
+    abort("missing API role") unless operation.fetch("description").include?("PLATFORM_ADMIN")
+  end
+end
+%w[CreateCampaignRequest UpdateCampaignRequest Campaign].each do |name|
+  schema = openapi.fetch("components").fetch("schemas").fetch(name)
+  %w[business_id short_domain_id].each do |field|
+    abort("campaign scope drift") unless schema.dig("properties",field,"format") == "uuid" && !schema.fetch("required",[]).include?(field)
+  end
+end
+abort("legacy consent request incompatible") unless openapi.dig("components","schemas","MarketingOptOutRequest","properties","business_id","format") == "uuid"
 ocr_ct = openapi.dig("paths", "/api/v1/ocr/batches", "post", "requestBody", "content", "multipart/form-data", "encoding", "images", "contentType") || ""
 %w[image/jpeg image/png image/webp image/heic image/heif].each do |mt|
   abort("ERROR: API-OCR-04 missing media type #{mt}") unless ocr_ct.include?(mt)
@@ -82,7 +110,7 @@ defs["queues"].each do |q|
     end
   end
 end
-puts "PASS: OpenAPI 3.1 (51 ops, 56 ERR-* codes, 0 broken refs) & AsyncAPI (12 channels matching definitions.json)"
+puts "PASS: OpenAPI 3.1 (61 ops, 60 ERR-* codes, 0 broken refs) & AsyncAPI (12 channels matching definitions.json)"
 '
 
 echo "==> [Phase 1B] Step 3: Validating sqlc.yaml, zero-PII v_edge_short_links queries, and cmd/redirector import isolation..."

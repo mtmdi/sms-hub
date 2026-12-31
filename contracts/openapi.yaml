@@ -21,6 +21,8 @@ servers:
 tags:
   - name: Auth
     description: "OIDC PKCE login, refresh token rotation, and admin identity"
+  - name: Businesses
+    description: Holding administration and branded tracking
   - name: CRM
     description: "Custom attribute definitions, contact profiles, opt-out, and Filter AST segments"
   - name: Campaigns
@@ -243,6 +245,124 @@ components:
             $ref: "#/components/schemas/ProblemDetails"
 
   schemas:
+    Business:
+      type: "object"
+      additionalProperties: false
+      properties:
+        business_id: {"type": "string", "format": "uuid"}
+        created_at: {"type": "string", "format": "date-time"}
+        updated_at: {"type": "string", "format": "date-time"}
+        code: {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,47}$"}
+        name_fa: {"type": "string", "minLength": 1, "maxLength": 120}
+        status: {"type": "string", "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"]}
+        matomo_site_id: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+        default_utm_source: {"type": "string", "pattern": "^[a-z0-9_-]{1,40}$"}
+        is_default: {"type": "boolean"}
+      required: ["business_id", "created_at", "updated_at", "code", "name_fa", "status", "matomo_site_id", "default_utm_source", "is_default"]
+    BusinessCreate:
+      type: "object"
+      additionalProperties: false
+      properties:
+        code: {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,47}$"}
+        name_fa: {"type": "string", "minLength": 1, "maxLength": 120}
+        status: {"type": "string", "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"]}
+        matomo_site_id: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+        default_utm_source: {"type": "string", "pattern": "^[a-z0-9_-]{1,40}$"}
+        is_default: {"type": "boolean"}
+        matomo_token_ref:
+          type: ["string", "null"]
+          pattern: "^[a-zA-Z][a-zA-Z0-9_./-]{0,127}$"
+          writeOnly: true
+          description: "Logical secret reference only. Never send a token."
+      required: ["code", "name_fa"]
+    BusinessPatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        name_fa: {"type": "string", "minLength": 1, "maxLength": 120}
+        status: {"type": "string", "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"]}
+        matomo_site_id: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+        default_utm_source: {"type": "string", "pattern": "^[a-z0-9_-]{1,40}$"}
+        is_default: {"type": "boolean"}
+        matomo_token_ref:
+          type: ["string", "null"]
+          pattern: "^[a-zA-Z][a-zA-Z0-9_./-]{0,127}$"
+          writeOnly: true
+          description: "Logical secret reference only. Never send a token."
+      minProperties: 1
+    BusinessDomain:
+      type: "object"
+      additionalProperties: false
+      properties:
+        business_id: {"type": "string", "format": "uuid"}
+        created_at: {"type": "string", "format": "date-time"}
+        updated_at: {"type": "string", "format": "date-time"}
+        hostname: {"type": "string", "format": "hostname", "maxLength": 253, "pattern": "^[a-z0-9.-]+$"}
+        domain_role: {"type": "string", "enum": ["SHORT_LINK", "FIRST_PARTY_DESTINATION", "MATOMO_TRACKER"]}
+        is_primary: {"type": "boolean"}
+        matomo_site_id_override: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+        domain_id: {"type": "string", "format": "uuid"}
+        status: {"type": "string", "enum": ["PENDING_DNS", "DNS_VERIFIED", "ACTIVE", "SUSPENDED"]}
+        tls_status: {"type": "string", "enum": ["PENDING", "ACTIVE", "ERROR"]}
+        verified_at: {"type": ["string", "null"], "format": "date-time"}
+      required: ["business_id", "domain_id", "hostname", "domain_role", "status", "tls_status", "is_primary"]
+    DomainRegister:
+      type: "object"
+      additionalProperties: false
+      properties:
+        hostname: {"type": "string", "format": "hostname", "maxLength": 253, "pattern": "^[a-z0-9.-]+$"}
+        domain_role: {"type": "string", "enum": ["SHORT_LINK", "FIRST_PARTY_DESTINATION", "MATOMO_TRACKER"]}
+        is_primary: {"type": "boolean"}
+        matomo_site_id_override: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+      required: ["hostname", "domain_role"]
+    DomainPatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        is_primary: {"type": "boolean"}
+        status: {"type": "string", "enum": ["ACTIVE", "SUSPENDED"]}
+        matomo_site_id_override: {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+      minProperties: 1
+    SenderAssignment:
+      type: "object"
+      additionalProperties: false
+      properties: {"sender_line_id": {"type": "string", "format": "uuid"}, "is_default": {"type": "boolean"}}
+      required: ["sender_line_id", "is_default"]
+    BusinessLines:
+      type: "object"
+      additionalProperties: false
+      properties:
+        sender_lines:
+          type: "array"
+          items: {"$ref": "#/components/schemas/SenderAssignment"}
+          uniqueItems: true
+          maxItems: 500
+          description: "Distinct active promotional lines. At most one default. Empty list clears assignments."
+      required: ["sender_lines"]
+    BusinessDetails:
+      type: "object"
+      additionalProperties: false
+      properties:
+        business: {"$ref": "#/components/schemas/Business"}
+        domains: {"type": "array", "items": {"$ref": "#/components/schemas/BusinessDomain"}}
+        sender_lines: {"type": "array", "items": {"$ref": "#/components/schemas/SenderAssignment"}}
+      required: ["business", "domains", "sender_lines"]
+    BusinessPage:
+      type: "object"
+      additionalProperties: false
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/Business"}}
+        meta: {"$ref": "#/components/schemas/PageMeta"}
+      required: ["items", "meta"]
+    BusinessDomainList:
+      type: "object"
+      additionalProperties: false
+      properties: {"items": {"type": "array", "items": {"$ref": "#/components/schemas/BusinessDomain"}}}
+      required: ["items"]
+    MarketingOptOutRequest:
+      type: "object"
+      additionalProperties: false
+      properties: {"business_id": {"type": "string", "format": "uuid"}}
     UUIDv7:
       type: string
       format: uuid
@@ -345,7 +465,7 @@ components:
 
     ErrorCode:
       type: string
-      pattern: "^ERR-(AUTH|CRM|CMP|SMS|OTP|LNK|OCR|SYS)-[0-9]{3}$"
+      pattern: "^ERR-(AUTH|CRM|CMP|SMS|OTP|LNK|OCR|SYS|BIZ)-[0-9]{3}$"
       enum:
         - ERR-AUTH-001
         - ERR-AUTH-002
@@ -403,6 +523,10 @@ components:
         - ERR-SYS-009
         - ERR-SYS-010
         - ERR-SYS-011
+        - ERR-BIZ-001
+        - ERR-BIZ-002
+        - ERR-BIZ-003
+        - ERR-BIZ-004
 
     ProblemFieldError:
       type: object
@@ -692,6 +816,8 @@ components:
         - created_at
         - updated_at
       properties:
+        business_id: {type: string, format: uuid}
+        effective_opt_out_marketing: {type: boolean}
         contact_id:
           $ref: "#/components/schemas/UUIDv7"
         phone_e164:
@@ -757,6 +883,7 @@ components:
       additionalProperties: false
       required: [contact_id, consent_event_id, opt_out_marketing, opt_out_at]
       properties:
+        business_id: {type: string, format: uuid}
         contact_id:
           $ref: "#/components/schemas/UUIDv7"
         consent_event_id:
@@ -1026,6 +1153,8 @@ components:
             type: string
             minLength: 10
       properties:
+        business_id: {type: string, format: uuid}
+        short_domain_id: {type: string, format: uuid}
         name:
           type: string
           minLength: 1
@@ -1077,6 +1206,8 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        business_id: {type: string, format: uuid}
+        short_domain_id: {type: string, format: uuid}
         name:
           type: string
           minLength: 1
@@ -1156,6 +1287,8 @@ components:
         - approved_at
         - projection_ready_at
       properties:
+        business_id: {type: ["string", "null"], format: uuid}
+        short_domain_id: {type: ["string", "null"], format: uuid}
         campaign_id:
           $ref: "#/components/schemas/UUIDv7"
         segment_id:
@@ -2365,6 +2498,10 @@ x-error-catalog:
   ERR-SYS-010: { status: 503, type: "urn:crm:problem:sys:010" }
   ERR-SYS-011: { status: 405, type: "urn:crm:problem:sys:011" }
 
+  ERR-BIZ-001: { status: 404, type: "urn:crm:problem:biz:001" }
+  ERR-BIZ-002: { status: 409, type: "urn:crm:problem:biz:002" }
+  ERR-BIZ-003: { status: 422, type: "urn:crm:problem:biz:003" }
+  ERR-BIZ-004: { status: 422, type: "urn:crm:problem:biz:004" }
 paths:
   /api/v1/auth/login:
     post:
@@ -2578,6 +2715,10 @@ paths:
         - bearerAuth: []
       summary: "List active contacts"
       parameters:
+        - name: business_id
+          in: query
+          description: Optional scope for effective marketing opt-out.
+          schema: {type: string, format: uuid}
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -2619,6 +2760,10 @@ paths:
         - bearerAuth: []
       summary: "Get contact by ID"
       parameters:
+        - name: business_id
+          in: query
+          description: Optional scope for effective marketing opt-out.
+          schema: {type: string, format: uuid}
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/ContactIdPath"
       responses:
@@ -2665,6 +2810,7 @@ paths:
   /api/v1/contacts/{contact_id}/opt-out:
     post:
       operationId: API-CRM-08
+      x-business-errors: [ERR-BIZ-001]
       tags: [CRM]
       security:
         - bearerAuth: []
@@ -2678,8 +2824,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/EmptyActionRequest"
+              $ref: "#/components/schemas/MarketingOptOutRequest"
       responses:
+        "404":
+          $ref: "#/components/responses/ProblemResponse"
         "200":
           description: "Consent opt-out receipt"
           content:
@@ -2820,6 +2968,7 @@ paths:
   /api/v1/campaigns:
     post:
       operationId: API-CMP-01
+      x-business-errors: [ERR-BIZ-001, ERR-BIZ-003, ERR-BIZ-004]
       tags: [Campaigns]
       security:
         - bearerAuth: []
@@ -2834,6 +2983,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateCampaignRequest"
       responses:
+        "422":
+          $ref: "#/components/responses/ProblemResponse"
         "201":
           description: "Created draft campaign"
           headers:
@@ -2899,6 +3050,7 @@ paths:
           $ref: "#/components/responses/ProblemResponse"
     patch:
       operationId: API-CMP-04
+      x-business-errors: [ERR-BIZ-001, ERR-BIZ-003, ERR-BIZ-004]
       tags: [Campaigns]
       security:
         - bearerAuth: []
@@ -2914,6 +3066,8 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateCampaignRequest"
       responses:
+        "422":
+          $ref: "#/components/responses/ProblemResponse"
         "200":
           description: "Updated campaign"
           headers:
@@ -3889,3 +4043,282 @@ paths:
                 $ref: "#/components/schemas/OcrBatch"
         default:
           $ref: "#/components/responses/ProblemResponse"
+
+  /api/v1/businesses:
+    get:
+      operationId: "API-BIZ-01"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "List businesses"
+      description: "PLATFORM_ADMIN only."
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"$ref": "#/components/parameters/CursorParam"}, {"$ref": "#/components/parameters/LimitParam"}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"]}}]
+      responses:
+        "200":
+          description: "List businesses"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessPage"}
+              example:
+                items: [{"business_id": "01940000-0000-7000-8000-000000000001", "code": "demo", "name_fa": "Example", "status": "ACTIVE", "matomo_site_id": 7, "default_utm_source": "sms", "is_default": false, "created_at": "2026-12-30T00:00:00Z", "updated_at": "2026-12-30T00:00:00Z"}]
+                meta: {"next_cursor": null, "has_more": false}
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+    post:
+      operationId: "API-BIZ-02"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Create business"
+      description: "PLATFORM_ADMIN only."
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"$ref": "#/components/parameters/IdempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/BusinessCreate"}, "example": {"code": "demo", "name_fa": "Example"}}
+      responses:
+        "201":
+          description: "Create business"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Business"}
+              example:
+                business_id: "01940000-0000-7000-8000-000000000001"
+                code: "demo"
+                name_fa: "Example"
+                status: "ACTIVE"
+                matomo_site_id: 7
+                default_utm_source: "sms"
+                is_default: false
+                created_at: "2026-12-30T00:00:00Z"
+                updated_at: "2026-12-30T00:00:00Z"
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+
+  /api/v1/businesses/{business_id}:
+    get:
+      operationId: "API-BIZ-03"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Read business and assignments"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Read business and assignments"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessDetails"}
+              example:
+                business:
+                  business_id: "01940000-0000-7000-8000-000000000001"
+                  code: "demo"
+                  name_fa: "Example"
+                  status: "ACTIVE"
+                  matomo_site_id: 7
+                  default_utm_source: "sms"
+                  is_default: false
+                  created_at: "2026-12-30T00:00:00Z"
+                  updated_at: "2026-12-30T00:00:00Z"
+                domains: [{"domain_id": "01940000-0000-7000-8000-000000000002", "business_id": "01940000-0000-7000-8000-000000000001", "hostname": "go.example.invalid", "domain_role": "SHORT_LINK", "status": "PENDING_DNS", "tls_status": "PENDING", "is_primary": false}]
+                sender_lines: [{"sender_line_id": "01940000-0000-7000-8000-000000000003", "is_default": true}]
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+    patch:
+      operationId: "API-BIZ-04"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Update business"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/BusinessPatch"}, "example": {"matomo_site_id": 7}}
+      responses:
+        "200":
+          description: "Update business"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Business"}
+              example:
+                business_id: "01940000-0000-7000-8000-000000000001"
+                code: "demo"
+                name_fa: "Example"
+                status: "ACTIVE"
+                matomo_site_id: 7
+                default_utm_source: "sms"
+                is_default: false
+                created_at: "2026-12-30T00:00:00Z"
+                updated_at: "2026-12-30T00:00:00Z"
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+
+  /api/v1/businesses/{business_id}/domains:
+    get:
+      operationId: "API-BIZ-05"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "List exclusive domains"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "List exclusive domains"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessDomainList"}
+              example:
+                items: [{"domain_id": "01940000-0000-7000-8000-000000000002", "business_id": "01940000-0000-7000-8000-000000000001", "hostname": "go.example.invalid", "domain_role": "SHORT_LINK", "status": "PENDING_DNS", "tls_status": "PENDING", "is_primary": false}]
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+    post:
+      operationId: "API-BIZ-06"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Register exclusive hostname"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001, ERR-BIZ-002"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/IdempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DomainRegister"}
+            example: {"hostname": "go.example.invalid", "domain_role": "SHORT_LINK"}
+      responses:
+        "201":
+          description: "Register exclusive hostname"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessDomain"}
+              example:
+                domain_id: "01940000-0000-7000-8000-000000000002"
+                business_id: "01940000-0000-7000-8000-000000000001"
+                hostname: "go.example.invalid"
+                domain_role: "SHORT_LINK"
+                status: "PENDING_DNS"
+                tls_status: "PENDING"
+                is_primary: false
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        "409": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+
+  /api/v1/businesses/{business_id}/domains/{domain_id}:
+    patch:
+      operationId: "API-BIZ-07"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Update verified domain settings"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001, ERR-BIZ-003"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "domain_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json: {"schema": {"$ref": "#/components/schemas/DomainPatch"}, "example": {"is_primary": true}}
+      responses:
+        "200":
+          description: "Update verified domain settings"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessDomain"}
+              example:
+                domain_id: "01940000-0000-7000-8000-000000000002"
+                business_id: "01940000-0000-7000-8000-000000000001"
+                hostname: "go.example.invalid"
+                domain_role: "SHORT_LINK"
+                status: "PENDING_DNS"
+                tls_status: "PENDING"
+                is_primary: false
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        "422": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+    delete:
+      operationId: "API-BIZ-08"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Deactivate unused domain"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001, ERR-BIZ-003"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "domain_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "204": {"description": "Deactivate unused domain"}
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        "422": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+
+  /api/v1/businesses/{business_id}/domains/{domain_id}/verify:
+    post:
+      operationId: "API-BIZ-09"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Verify DNS and TLS"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001, ERR-BIZ-003"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "domain_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/IdempotencyKey"}]
+      responses:
+        "200":
+          description: "Verify DNS and TLS"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessDomain"}
+              example:
+                domain_id: "01940000-0000-7000-8000-000000000002"
+                business_id: "01940000-0000-7000-8000-000000000001"
+                hostname: "go.example.invalid"
+                domain_role: "SHORT_LINK"
+                status: "DNS_VERIFIED"
+                tls_status: "PENDING"
+                is_primary: false
+                verified_at: "2026-12-30T00:00:00Z"
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        "422": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
+
+  /api/v1/businesses/{business_id}/sender-lines:
+    put:
+      operationId: "API-BIZ-10"
+      tags: ["Businesses"]
+      security: [{"bearerAuth": []}]
+      summary: "Replace authorized promotional sender lines"
+      description: "PLATFORM_ADMIN only. ERR-BIZ-001, ERR-BIZ-004"
+      parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/BusinessLines"}
+            example: {"sender_lines": [{"sender_line_id": "01940000-0000-7000-8000-000000000003", "is_default": true}]}
+      responses:
+        "200":
+          description: "Replace authorized promotional sender lines"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/BusinessLines"}
+              example: {"sender_lines": [{"sender_line_id": "01940000-0000-7000-8000-000000000003", "is_default": true}]}
+        "400": {"$ref": "#/components/responses/ProblemResponse"}
+        "401": {"$ref": "#/components/responses/ProblemResponse"}
+        "403": {"$ref": "#/components/responses/ProblemResponse"}
+        "404": {"$ref": "#/components/responses/ProblemResponse"}
+        "422": {"$ref": "#/components/responses/ProblemResponse"}
+        default: {"$ref": "#/components/responses/ProblemResponse"}
