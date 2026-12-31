@@ -18,15 +18,20 @@ SELECT
     opaque_click_token,
     expires_at
 FROM public.v_edge_short_links
-WHERE short_code = $1
+WHERE (short_domain_host=$1::text OR short_domain_host='') AND short_code=$2
   AND (expires_at IS NULL OR expires_at > NOW())
 LIMIT 1
 `
 
+type GetEdgeShortLinkByCodeParams struct {
+	Host      string `json:"host"`
+	ShortCode string `json:"short_code"`
+}
+
 // Edge DMZ short-link resolution query.
 // Reads STRICTLY from public.v_edge_short_links via smshub_*_edge_ro (zero PII).
-func (q *Queries) GetEdgeShortLinkByCode(ctx context.Context, shortCode string) (VEdgeShortLink, error) {
-	row := q.db.QueryRow(ctx, getEdgeShortLinkByCode, shortCode)
+func (q *Queries) GetEdgeShortLinkByCode(ctx context.Context, arg GetEdgeShortLinkByCodeParams) (VEdgeShortLink, error) {
+	row := q.db.QueryRow(ctx, getEdgeShortLinkByCode, arg.Host, arg.ShortCode)
 	var i VEdgeShortLink
 	err := row.Scan(
 		&i.ShortCode,

@@ -659,7 +659,7 @@ INSERT INTO public.campaigns (
     segment_id,
     name,
     message_template,
-    opt_out_suffix,
+    business_id, short_domain_id, opt_out_suffix,
     landing_url,
     utm_config,
     provider_id,
@@ -682,24 +682,24 @@ INSERT INTO public.campaigns (
     $2,
     $3,
     $4,
-    $5,
-    $6,
-    $7,
+    $5,$6,$7,
     $8,
     $9,
-    'PROMOTIONAL',
     $10,
     $11,
-    'Asia/Tehran',
+    'PROMOTIONAL',
     $12,
     $13,
+    'Asia/Tehran',
     $14,
     $15,
     $16,
-    'DRAFT',
     $17,
     $18,
-    $19
+    'DRAFT',
+    $19,
+    $20,
+    $21
 )
 RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
@@ -709,6 +709,8 @@ type CreateCampaignParams struct {
 	SegmentID               string          `json:"segment_id"`
 	Name                    string          `json:"name"`
 	MessageTemplate         string          `json:"message_template"`
+	BusinessID              pgtype.UUID     `json:"business_id"`
+	ShortDomainID           pgtype.UUID     `json:"short_domain_id"`
 	OptOutSuffix            string          `json:"opt_out_suffix"`
 	LandingUrl              pgtype.Text     `json:"landing_url"`
 	UtmConfig               json.RawMessage `json:"utm_config"`
@@ -734,6 +736,8 @@ func (q *Queries) CreateCampaign(ctx context.Context, arg CreateCampaignParams) 
 		arg.SegmentID,
 		arg.Name,
 		arg.MessageTemplate,
+		arg.BusinessID,
+		arg.ShortDomainID,
 		arg.OptOutSuffix,
 		arg.LandingUrl,
 		arg.UtmConfig,
@@ -2193,7 +2197,7 @@ func (q *Queries) PauseCampaign(ctx context.Context, arg PauseCampaignParams) (C
 const publishEdgeShortLinksForCampaignRevision = `-- name: PublishEdgeShortLinksForCampaignRevision :exec
 INSERT INTO public.edge_short_links (
     short_code,
-    destination_url,
+    short_domain_host, destination_url,
     utm_params,
     opaque_click_token,
     expires_at,
@@ -2202,7 +2206,7 @@ INSERT INTO public.edge_short_links (
 )
 SELECT
     s.short_code,
-    s.destination_url,
+    s.short_domain_host, s.destination_url,
     s.utm_params,
     s.opaque_click_token,
     s.expires_at,
@@ -2215,6 +2219,7 @@ WHERE s.campaign_id = $1
   AND s.revoked_at IS NULL
   AND s.redacted_at IS NULL
 ON CONFLICT (short_code) DO UPDATE SET
+    short_domain_host = EXCLUDED.short_domain_host,
     destination_url = EXCLUDED.destination_url,
     utm_params = EXCLUDED.utm_params,
     opaque_click_token = EXCLUDED.opaque_click_token,
@@ -2416,29 +2421,30 @@ SET
     landing_url = CASE WHEN $4::boolean THEN $5::text ELSE landing_url END,
     utm_config = COALESCE($6::jsonb, utm_config),
     provider_id = CASE WHEN $7::boolean THEN $8::uuid ELSE provider_id END,
-    line_id = CASE WHEN $7::boolean THEN $9::uuid ELSE line_id END,
-    quiet_start_local = COALESCE($10::time, quiet_start_local),
-    quiet_end_local = COALESCE($11::time, quiet_end_local),
-    budget_cap_irr = COALESCE($12::bigint, budget_cap_irr),
-    exclude_known_blacklisted = COALESCE($13::boolean, exclude_known_blacklisted),
-    override_frequency_cap = COALESCE($14::boolean, override_frequency_cap),
-    override_reason = CASE WHEN $15::boolean THEN $16::text ELSE override_reason END,
-    attach_opaque_click_token = COALESCE($17::boolean, attach_opaque_click_token),
-    scheduled_at = COALESCE($18::timestamptz, scheduled_at),
-    next_run_at = CASE WHEN $19::boolean THEN $20::timestamptz ELSE next_run_at END,
-    status = $21::campaign_status,
-    approval_revision = CASE WHEN $22::boolean THEN NULL ELSE approval_revision END,
-    approval_mode = CASE WHEN $22::boolean THEN NULL ELSE approval_mode END,
-    approved_by = CASE WHEN $22::boolean THEN NULL ELSE approved_by END,
-    approved_at = CASE WHEN $22::boolean THEN NULL ELSE approved_at END,
-    balance_at_approval_irr = CASE WHEN $22::boolean THEN NULL ELSE balance_at_approval_irr END,
-    balance_observed_at = CASE WHEN $22::boolean THEN NULL ELSE balance_observed_at END,
-    budget_override_reason_code = CASE WHEN $22::boolean THEN NULL ELSE budget_override_reason_code END,
-    projection_ready_at = CASE WHEN $22::boolean THEN NULL ELSE projection_ready_at END,
+    business_id=$9, short_domain_id=$10,
+    line_id = CASE WHEN $7::boolean THEN $11::uuid ELSE line_id END,
+    quiet_start_local = COALESCE($12::time, quiet_start_local),
+    quiet_end_local = COALESCE($13::time, quiet_end_local),
+    budget_cap_irr = COALESCE($14::bigint, budget_cap_irr),
+    exclude_known_blacklisted = COALESCE($15::boolean, exclude_known_blacklisted),
+    override_frequency_cap = COALESCE($16::boolean, override_frequency_cap),
+    override_reason = CASE WHEN $17::boolean THEN $18::text ELSE override_reason END,
+    attach_opaque_click_token = COALESCE($19::boolean, attach_opaque_click_token),
+    scheduled_at = COALESCE($20::timestamptz, scheduled_at),
+    next_run_at = CASE WHEN $21::boolean THEN $22::timestamptz ELSE next_run_at END,
+    status = $23::campaign_status,
+    approval_revision = CASE WHEN $24::boolean THEN NULL ELSE approval_revision END,
+    approval_mode = CASE WHEN $24::boolean THEN NULL ELSE approval_mode END,
+    approved_by = CASE WHEN $24::boolean THEN NULL ELSE approved_by END,
+    approved_at = CASE WHEN $24::boolean THEN NULL ELSE approved_at END,
+    balance_at_approval_irr = CASE WHEN $24::boolean THEN NULL ELSE balance_at_approval_irr END,
+    balance_observed_at = CASE WHEN $24::boolean THEN NULL ELSE balance_observed_at END,
+    budget_override_reason_code = CASE WHEN $24::boolean THEN NULL ELSE budget_override_reason_code END,
+    projection_ready_at = CASE WHEN $24::boolean THEN NULL ELSE projection_ready_at END,
     row_version = row_version + 1,
-    updated_at = $23
-WHERE campaign_id = $24
-  AND row_version = $25
+    updated_at = $25
+WHERE campaign_id = $26
+  AND row_version = $27
   AND deleted_at IS NULL
 RETURNING campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id
 `
@@ -2452,6 +2458,8 @@ type UpdateCampaignWithVersionParams struct {
 	UtmConfig               []byte             `json:"utm_config"`
 	SetRoute                bool               `json:"set_route"`
 	ProviderID              pgtype.UUID        `json:"provider_id"`
+	BusinessID              pgtype.UUID        `json:"business_id"`
+	ShortDomainID           pgtype.UUID        `json:"short_domain_id"`
 	LineID                  pgtype.UUID        `json:"line_id"`
 	QuietStartLocal         pgtype.Time        `json:"quiet_start_local"`
 	QuietEndLocal           pgtype.Time        `json:"quiet_end_local"`
@@ -2481,6 +2489,8 @@ func (q *Queries) UpdateCampaignWithVersion(ctx context.Context, arg UpdateCampa
 		arg.UtmConfig,
 		arg.SetRoute,
 		arg.ProviderID,
+		arg.BusinessID,
+		arg.ShortDomainID,
 		arg.LineID,
 		arg.QuietStartLocal,
 		arg.QuietEndLocal,
@@ -2657,7 +2667,7 @@ INSERT INTO public.short_links (
     campaign_id,
     campaign_recipient_id,
     contact_id,
-    destination_url,
+    short_domain_host, destination_url,
     utm_params,
     opaque_click_token,
     projection_revision,
@@ -2669,15 +2679,16 @@ INSERT INTO public.short_links (
     $2,
     $3,
     $4,
-    $5,
-    $6,
+    $5, $6,
     $7,
     $8,
     $9,
+    $10,
     NULL,
-    $10
+    $11
 )
 ON CONFLICT (campaign_recipient_id) DO UPDATE SET
+    short_domain_host = EXCLUDED.short_domain_host,
     destination_url = EXCLUDED.destination_url,
     utm_params = EXCLUDED.utm_params,
     opaque_click_token = EXCLUDED.opaque_click_token,
@@ -2691,6 +2702,7 @@ type UpsertShortLinkParams struct {
 	CampaignID          pgtype.UUID        `json:"campaign_id"`
 	CampaignRecipientID pgtype.UUID        `json:"campaign_recipient_id"`
 	ContactID           pgtype.UUID        `json:"contact_id"`
+	ShortDomainHost     string             `json:"short_domain_host"`
 	DestinationUrl      pgtype.Text        `json:"destination_url"`
 	UtmParams           json.RawMessage    `json:"utm_params"`
 	OpaqueClickToken    pgtype.Text        `json:"opaque_click_token"`
@@ -2705,6 +2717,7 @@ func (q *Queries) UpsertShortLink(ctx context.Context, arg UpsertShortLinkParams
 		arg.CampaignID,
 		arg.CampaignRecipientID,
 		arg.ContactID,
+		arg.ShortDomainHost,
 		arg.DestinationUrl,
 		arg.UtmParams,
 		arg.OpaqueClickToken,

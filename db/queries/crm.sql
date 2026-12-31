@@ -72,8 +72,8 @@ INSERT INTO contact_tags(contact_id,tag_id,added_by) VALUES($1,$2,$3) ON CONFLIC
 DELETE FROM contact_tags WHERE contact_id=$1 AND tag_id=$2;
 
 -- name: CRMConsent :execrows
-INSERT INTO consent_audit_logs(consent_event_id,contact_id,event_type,source,inbound_channel,keyword_normalized,provider_id,raw_inbound_id,source_event_key,actor_user_id,occurred_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(source_event_key) DO NOTHING;
+INSERT INTO consent_audit_logs(consent_event_id,contact_id,event_type,source,inbound_channel,keyword_normalized,provider_id,raw_inbound_id,source_event_key,actor_user_id,occurred_at,business_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(source_event_key) DO NOTHING;
 
 -- name: CRMApplyConsent :exec
 UPDATE contacts c SET opt_out_marketing=(e.event_type='OPT_OUT'),
@@ -121,3 +121,10 @@ SELECT safe_details FROM audit_logs WHERE operation_key=$1;
 
 -- name: CRMReserve :one
 SELECT pg_try_advisory_xact_lock(@lock_key::bigint)::boolean AS acquired;
+
+-- name: BusinessConsent :exec
+INSERT INTO contact_business_consents(contact_id,business_id,opted_out,opted_out_at,updated_at)
+SELECT contact_id,business_id,event_type='OPT_OUT',CASE WHEN event_type='OPT_OUT' THEN occurred_at END,occurred_at
+FROM consent_audit_logs WHERE consent_event_id=$1
+ON CONFLICT(contact_id,business_id) DO UPDATE SET opted_out=excluded.opted_out,opted_out_at=excluded.opted_out_at,updated_at=excluded.updated_at
+WHERE contact_business_consents.updated_at<=excluded.updated_at;

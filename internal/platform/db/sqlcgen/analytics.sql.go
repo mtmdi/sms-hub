@@ -64,15 +64,21 @@ func (q *Queries) ClaimClick(ctx context.Context, arg ClaimClickParams) (int64, 
 }
 
 const clickDispatch = `-- name: ClickDispatch :one
-SELECT r.dispatched_at FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
+SELECT r.dispatched_at,coalesce(d.matomo_site_id_override,b.matomo_site_id,0)::int AS site FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
+JOIN campaigns c ON c.campaign_id=r.campaign_id LEFT JOIN businesses b ON b.business_id=c.business_id LEFT JOIN business_domains d ON d.domain_id=c.short_domain_id
 WHERE s.short_code=$1 AND s.redacted_at IS NULL
 `
 
-func (q *Queries) ClickDispatch(ctx context.Context, shortCode string) (pgtype.Timestamptz, error) {
+type ClickDispatchRow struct {
+	DispatchedAt pgtype.Timestamptz `json:"dispatched_at"`
+	Site         int32              `json:"site"`
+}
+
+func (q *Queries) ClickDispatch(ctx context.Context, shortCode string) (ClickDispatchRow, error) {
 	row := q.db.QueryRow(ctx, clickDispatch, shortCode)
-	var dispatched_at pgtype.Timestamptz
-	err := row.Scan(&dispatched_at)
-	return dispatched_at, err
+	var i ClickDispatchRow
+	err := row.Scan(&i.DispatchedAt, &i.Site)
+	return i, err
 }
 
 const clickGroups = `-- name: ClickGroups :many
@@ -223,9 +229,9 @@ func (q *Queries) InspectLink(ctx context.Context, shortCode string) (InspectLin
 
 const recordClick = `-- name: RecordClick :execrows
 INSERT INTO click_events(clicked_at,event_id,dedup_key,short_code,campaign_id,campaign_recipient_id,contact_id,
- client_ip_hash,user_agent,http_method,device_family,os_family,is_suspected_bot,bot_reason,delta_from_dispatch_sec)
+ business_id,client_ip_hash,user_agent,http_method,device_family,os_family,is_suspected_bot,bot_reason,delta_from_dispatch_sec)
 SELECT $1::timestamptz,$2::uuid,$3::bytea,s.short_code,r.campaign_id,r.campaign_recipient_id,r.contact_id,
- $4::bytea,$5::text,$6::text,$7::text,$8::text,$9::bool,nullif($10::text,''),extract(epoch FROM ($1::timestamptz-r.dispatched_at))
+ (SELECT business_id FROM campaigns WHERE campaign_id=r.campaign_id),$4::bytea,$5::text,$6::text,$7::text,$8::text,$9::bool,nullif($10::text,''),extract(epoch FROM ($1::timestamptz-r.dispatched_at))
 FROM short_links s JOIN campaign_recipients r USING(campaign_recipient_id)
 WHERE s.short_code = $11::text AND s.redacted_at IS NULL
 `
