@@ -27,6 +27,7 @@ services:
       ASANAK_PROMO_LINE_1: ${ASANAK_PROMO_LINE_1:-}
       TZ: ${TZ:-Asia/Tehran}
       HTTP_ADDR: ":8080"
+      ANALYTICS_REPORTABLE_KEYS: ${ANALYTICS_REPORTABLE_KEYS:-}
       OCR_EXTRACT_TIMEOUT_MINUTES: '${OCR_EXTRACT_TIMEOUT_MINUTES:-60}'
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
       REDIS_OTP_URL: redis://redis-otp:6379/0
@@ -120,15 +121,15 @@ services:
       TZ: ${TZ:-Asia/Tehran}
       SMSHUB_DB_APP_URL: ${SMSHUB_DB_APP_URL}
       RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click
-      MATOMO_URL: http://matomo:80/matomo.php
-      MATOMO_SITE_ID: ${MATOMO_SITE_ID:-1}
+      MATOMO_URL: ${MATOMO_URL:-}
+      MATOMO_SITE_ID: ${MATOMO_SITE_ID:-}
+      MATOMO_TOKEN_AUTH: ${MATOMO_TOKEN_AUTH:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
-      matomo:
-        condition: service_started
     networks:
       - core_internal
+      - egress_sms_net
 
   redirector:
     build:
@@ -143,6 +144,8 @@ services:
       SMSHUB_ENV: ${SMSHUB_ENV:-development}
       TZ: ${TZ:-Asia/Tehran}
       HTTP_ADDR: ":8081"
+      EDGE_TRACKING_HOSTS: ${EDGE_TRACKING_HOSTS:-}
+      EDGE_DATACENTER_CIDRS: ${EDGE_DATACENTER_CIDRS:-}
       SMSHUB_DB_EDGE_RO_URL: ${SMSHUB_DB_EDGE_RO_URL}
       REDIS_EDGE_URL: redis://redis-edge:6379/0
       RABBITMQ_CORE_URL: amqp://core_runtime:${RABBITMQ_CORE_PASSWORD}@rabbitmq:5672/analytics.click

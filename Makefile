@@ -6,7 +6,7 @@ RUBY ?= ruby
 GO ?= go
 SQLC ?= sqlc
 NPM ?= npm
-RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio matomo
+RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
 	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr build-web verify-phase1b

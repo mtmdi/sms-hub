@@ -154,6 +154,7 @@ services:
     networks: [core_internal, ocr_isolated]
 
   matomo-db:
+    profiles: ["local-matomo"]
     image: mariadb:11.4
     restart: unless-stopped
     environment:
@@ -172,6 +173,7 @@ services:
       retries: 18
 
   matomo:
+    profiles: ["local-matomo"]
     image: matomo:5-apache
     restart: unless-stopped
     environment:
