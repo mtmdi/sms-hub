@@ -969,3 +969,7 @@ sequenceDiagram
 | `SMS-OQ-01` | تصمیم سرپرست `INBOUND_KEYWORD` را برای منبع لغو تعیین کرده است. قرارداد فعلی `SPEC-02` و `SPEC-04A` فقط `PROVIDER_SIGNAL`، `ADMIN` و `INTERNAL_API` را در ستون `consent_audit_logs.source` می‌پذیرند. پل با نگاشت سازگار به `PROVIDER_SIGNAL` قابل اجرا است. ثبت لفظی مقدار جدید نیازمند اصلاح `SPEC-02` و `SPEC-04A` است. |
 | `SMS-OQ-02` | `ADR-007` خروجی وب‌هوک عمومی فقط برای DLR دارد. poller خصوصی مسیر پایهٔ لغو است. push inbound فقط بعد از تصویب ingress خصوصی، احراز منبع و fixture حساب فعال می‌شود. schema وب‌هوک DLR بدون تغییر می‌ماند. |
 | `SMS-OQ-03` | `provider_balance_snapshots` در مدل مصوب جدول مستقل نیست و مشاهده از `sms_providers.wallet_balance_irr` و `wallet_observed_at` گرفته می‌شود. گزارش مالی `REFUND` را از دفتر مشتق می‌کند. افزودن جدول تاریخچهٔ مانده یا ستون `refunded_flag` مستلزم تغییر مدل است. |
+
+## الحاقیهٔ [ADR-008](../adrs/ADR-008-multi-business-domains-and-matomo.md)
+
+در `API-CMP-01/04`، `business_id` و `short_domain_id` اختیاری‌اند. در ایجاد، حذف مالک از درخواست به پیش‌فرض فعال و حذف دامنه به دامنهٔ اصلی فعال همان مالک ارجاع می‌دهد. در ویرایش، حذف فیلد مقدار پیشین را حفظ می‌کند. تغییر مالک اعتبار تصویر و تصویب را باطل می‌کند. پیش از تثبیت و ارسال، وضعیت نشان، دامنهٔ `SHORT_LINK`، عضویت خط فعال `PROMOTIONAL` در `business_sender_lines` و منع محلی یا سراسری کنترل می‌شود. دامنهٔ ناسازگار `ERR-BIZ-003` و خط غیرمجاز `ERR-BIZ-004` می‌گیرد. هزینه و سقف تکرار قبلی حفظ می‌شوند.

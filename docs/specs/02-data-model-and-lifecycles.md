@@ -7,7 +7,7 @@
 | Document ID | `SPEC-02` |
 | Version | `1.0.0` |
 | Status | `Draft` |
-| شمار اشیای مدل | `32` جدول منطقی، `1` نمای خواندنی، `97` دستور شاخص الزامی. پارتیشن نمونه، شاخص ضمنی قیدها و شاخص expression نمونه در این شمار نیستند. |
+| شمار اشیای مدل | `36` جدول منطقی، `2` نمای خواندنی، `109` دستور شاخص الزامی. پارتیشن نمونه، شاخص ضمنی قیدها و شاخص expression نمونه در این شمار نیستند. |
 | دامنه | `CRM`، `CMP`، `SMS`، `OTP`، `LNK`، `OCR` و `SYS` |
 | مبنا | [SPEC-00](00-system-overview-and-glossary.md)، [SPEC-01](01-hld-architecture-and-adrs.md)، [ADR-002](../adrs/ADR-002-primary-database-and-custom-attributes.md)، [ADR-004](../adrs/ADR-004-iranian-sms-provider-adapter-and-failover.md)، [ADR-005](../adrs/ADR-005-click-attribution-and-analytics-stack.md)، [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md)، [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) |
 
@@ -307,6 +307,7 @@ WHERE deleted_at IS NULL AND jsonb_typeof(custom_attributes -> 'loyalty_points')
 | `actor_user_id` | `UUID` | `Y` | — | FK admin_users | `P1` | برای عمل ADMIN لازم |
 | `occurred_at` | `TIMESTAMPTZ` | `N` | — | زمان مؤثر رویداد معتبر | `P1` | ترتیب رضایت |
 | `recorded_at` | `TIMESTAMPTZ` | `N` | `now()` | >= occurred_at | `I0` | زمان ثبت |
+| `business_id` | `UUID` | `Y` | — | `REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
 
 ```sql
 ALTER TABLE consent_audit_logs ADD CONSTRAINT fk_consent_inbound_provider
@@ -464,6 +465,7 @@ CREATE INDEX ix_campaign_recipients_recent ON campaign_recipients (contact_id, d
 | `expires_at` | `TIMESTAMPTZ` | `Y` | — | > created_at | `E0` | مهلت اعتبار اختیاری |
 | `revoked_at` | `TIMESTAMPTZ` | `Y` | — | >= created_at | `I0` | ابطال |
 | `redacted_at` | `TIMESTAMPTZ` | `Y` | — | فقط پس از خروج از کش و پایان نگهداری انتساب | `I0` | حفظ کد بدون نگاشت پروفایل |
+| `short_domain_host` | `TEXT` | `N` | `''` | `NOT NULL DEFAULT ''` | `I0` | نام میزبان ثابت هنگام انتشار |
 
 ```sql
 ALTER TABLE short_links ADD CONSTRAINT fk_short_links_recipient FOREIGN KEY (campaign_recipient_id, campaign_id, contact_id) REFERENCES campaign_recipients (campaign_recipient_id, campaign_id, contact_id);
@@ -506,6 +508,7 @@ CREATE INDEX ix_short_links_expiry ON short_links (expires_at, short_code) WHERE
 | `delta_from_dispatch_sec` | `NUMERIC(14,3)` | `Y` | — | NULL اگر زمان dispatch موجود نیست | `P1` | اختلاف علامت‌دار |
 | `matomo_forwarded_at` | `TIMESTAMPTZ` | `Y` | — | >= clicked_at، فقط پس از تأیید ارسال | `I0` | علامت ناهم‌زمان |
 | `ingested_at` | `TIMESTAMPTZ` | `N` | `now()` | ثبت پایدار | `I0` | زمان ورود به دفتر |
+| `business_id` | `UUID` | `Y` | — | `REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
 
 ```sql
 ALTER TABLE click_events ADD PRIMARY KEY (clicked_at, event_id);
@@ -532,6 +535,7 @@ CREATE INDEX ix_click_events_contact_time ON click_events (contact_id, clicked_a
 | `expires_at` | `TIMESTAMPTZ` | `Y` | — | شرط اعتبار cache | `E0` | انقضا |
 | `is_active` | `BOOLEAN` | `N` | `false` | true فقط پس از تأیید و انتشار | `I0` | ابطال با false |
 | `projection_revision` | `BIGINT` | `N` | — | > 0، افزایش یکنواخت | `I0` | نسخه برای CAS |
+| `short_domain_host` | `TEXT` | `N` | `''` | `NOT NULL DEFAULT ''` | `I0` | نام میزبان ثابت هنگام انتشار |
 
 ```sql
 ALTER TABLE edge_short_links ADD CONSTRAINT ck_edge_short_links_opaque_click_token
@@ -554,10 +558,11 @@ CREATE INDEX ix_edge_short_links_expiry ON edge_short_links (expires_at) WHERE e
 | `utm_params` | `JSONB` | `N` | — | فقط UTM مجاز | `E0` | متادیتای کمپین |
 | `opaque_click_token` | `VARCHAR(32) COLLATE "C"` | `Y` | — | فقط از projection مجاز و فعال | `P1` | توکن اختیاری بدون شناسهٔ مخاطب |
 | `expires_at` | `TIMESTAMPTZ` | `Y` | — | در lookup با زمان فعلی مقایسه می‌شود | `E0` | انقضا |
+| `short_domain_host` | `TEXT` | `N` | `''` | تطبیق دقیق | `E0` | ستون ششم |
 
 ```sql
 CREATE VIEW v_edge_short_links WITH (security_barrier = true) AS
-SELECT short_code, destination_url, utm_params, opaque_click_token, expires_at
+SELECT short_code, destination_url, utm_params, opaque_click_token, expires_at, short_domain_host
 FROM edge_short_links
 WHERE is_active;
 REVOKE ALL ON edge_short_links FROM PUBLIC, edge_redirector;
@@ -670,6 +675,7 @@ CREATE INDEX ix_provider_tariffs_lookup ON provider_tariffs (provider_id, encodi
 | `is_active` | `BOOLEAN` | `N` | `false` | نیاز به credential معتبر | `I0` | پذیرش ورودی |
 | `created_at` | `TIMESTAMPTZ` | `N` | `now()` | — | `I0` | ایجاد |
 | `updated_at` | `TIMESTAMPTZ` | `N` | `now()` | >= created_at | `I0` | تغییر |
+| `business_id` | `UUID` | `Y` | — | `REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
 
 ```sql
 CREATE UNIQUE INDEX ux_otp_client_apps_app_key ON otp_client_apps (app_key);
@@ -1413,3 +1419,100 @@ worker حذف، اصل، مشتقات، نسخه‌ها، فایل‌های مو
 | `DM-OQ-04` | سقف و override نرخ OTP، حدود AST و ورودی OCR، سازوکار ابطال فوری کش لبه، و SLA اعمال لغو تبلیغات در قراردادهای بعدی تکمیل می‌شوند. |
 
 آزمون‌های مهاجرت باید یکتایی میان پارتیشن‌ها، اتصال قیدهای مرکب، رد خط نامعتبر، منع UPDATE دفتر، و SELECT محدود `smshub_dev_edge_ro` روی `v_edge_short_links` را صرفاً در پایگاه منطقی `smshub_dev` روی میزبان `postgress` بررسی کنند (دسترسی به `smshub_prod` یا سایر پایگاه‌های هم‌میزبان ممنوع است). آزمون‌های رفتاری شامل replay هم‌زمان، DLR دیررس، اختلاف هزینهٔ دو provider، قطعهٔ مرزی و تعارض هم‌زمان بازبینی OCR در `SPEC-06` ردیابی می‌شوند.
+
+## 8. مالکیت نشان‌ها در [ADR-008](../adrs/ADR-008-multi-business-domains-and-matomo.md)
+
+مهاجرت `003` چهار جدول می‌افزاید. کلیدهای تهی متعلق به دادهٔ پیشین هستند. رابطهٔ مرکب روی کمپین مالکیت دامنه را تضمین می‌کند. قیدهای جاری کد کوتاه و پارتیشن‌های ماهانه حفظ می‌شوند. مجوز نوشتن رضایت با ثبت هم‌زمان سابقه اعمال می‌شود.
+
+#### `businesses`
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `business_id` | `UUID` | `N` | — | `PRIMARY KEY` | `I0` | شناسهٔ کسب‌وکار |
+| `code` | `TEXT` | `N` | — | `NOT NULL UNIQUE` | `I0` | کد یکتای کسب‌وکار |
+| `name_fa` | `TEXT` | `N` | — | `NOT NULL` | `I0` | نام نمایشی فارسی |
+| `status` | `TEXT` | `N` | 'ACTIVE' | `NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','ARCHIVED'))` | `I0` | طبق ADR-008 |
+| `matomo_site_id` | `INTEGER` | `Y` | — | `CHECK (matomo_site_id IS NULL OR matomo_site_id > 0)` | `I0` | طبق ADR-008 |
+| `matomo_token_ref` | `TEXT` | `Y` | — | — | `I0` | ارجاع مخزن اسرار |
+| `default_utm_source` | `TEXT` | `N` | 'sms', | `NOT NULL DEFAULT 'sms'` | `I0` | طبق ADR-008 |
+| `is_default` | `BOOLEAN` | `N` | `FALSE` | `NOT NULL DEFAULT FALSE` | `I0` | طبق ADR-008 |
+| `created_at` | `TIMESTAMPTZ` | `N` | now(), | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+| `updated_at` | `TIMESTAMPTZ` | `N` | now() | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+
+#### `business_domains`
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `domain_id` | `UUID` | `N` | — | `PRIMARY KEY` | `I0` | طبق ADR-008 |
+| `business_id` | `UUID` | `N` | — | `NOT NULL REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
+| `hostname` | `TEXT` | `N` | — | `NOT NULL UNIQUE CHECK (hostname = lower(hostname) AND hostname = btrim(hostname) AND hostname <> '')` | `I0` | نام استاندارد و انحصاری |
+| `domain_role` | `TEXT` | `N` | — | `NOT NULL CHECK (domain_role IN ('SHORT_LINK','FIRST_PARTY_DESTINATION','MATOMO_TRACKER'))` | `I0` | طبق ADR-008 |
+| `is_primary` | `BOOLEAN` | `N` | `FALSE` | `NOT NULL DEFAULT FALSE` | `I0` | طبق ADR-008 |
+| `status` | `TEXT` | `N` | 'PENDING_DNS' | `NOT NULL DEFAULT 'PENDING_DNS' CHECK (status IN ('PENDING_DNS','DNS_VERIFIED','ACTIVE','SUSPENDED'))` | `I0` | طبق ADR-008 |
+| `matomo_site_id_override` | `INTEGER` | `Y` | — | `CHECK (matomo_site_id_override IS NULL OR matomo_site_id_override > 0)` | `I0` | طبق ADR-008 |
+| `tls_status` | `TEXT` | `N` | 'PENDING' | `NOT NULL DEFAULT 'PENDING' CHECK (tls_status IN ('PENDING','ACTIVE','ERROR'))` | `I0` | طبق ADR-008 |
+| `verified_at` | `TIMESTAMPTZ` | `Y` | — | — | `I0` | زمان تأیید مالکیت |
+| `created_at` | `TIMESTAMPTZ` | `N` | now(), | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+| `updated_at` | `TIMESTAMPTZ` | `N` | now(), | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+
+#### `business_sender_lines`
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `business_id` | `UUID` | `N` | — | `NOT NULL REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
+| `sender_line_id` | `UUID` | `N` | — | `NOT NULL REFERENCES public.sms_sender_lines(line_id)` | `I0` | ارجاع به sms_sender_lines.line_id |
+| `is_default` | `BOOLEAN` | `N` | `FALSE` | `NOT NULL DEFAULT FALSE` | `I0` | طبق ADR-008 |
+| `created_at` | `TIMESTAMPTZ` | `N` | now(), | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+
+#### `contact_business_consents`
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `contact_id` | `UUID` | `N` | — | `NOT NULL REFERENCES public.contacts(contact_id)` | `P1` | طبق ADR-008 |
+| `business_id` | `UUID` | `N` | — | `NOT NULL REFERENCES public.businesses(business_id)` | `I0` | شناسهٔ کسب‌وکار |
+| `opted_out` | `BOOLEAN` | `N` | `FALSE` | `NOT NULL DEFAULT FALSE` | `P1` | منع تبلیغ همین نشان |
+| `opted_out_at` | `TIMESTAMPTZ` | `Y` | — | — | `I0` | زمان منع محلی تبلیغ |
+| `updated_at` | `TIMESTAMPTZ` | `N` | now(), | `NOT NULL DEFAULT now()` | `I0` | طبق ADR-008 |
+
+#### `v_edge_active_domains`
+
+| Column | Type | Nullable | Default | Constraints & Validation | PII Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hostname` | `TEXT` | `N` | — | UNIQUE | `E0` | نام میزبان |
+| `domain_role` | `TEXT` | `N` | — | ACTIVE | `E0` | نقش دامنه |
+
+فقط دامنه و کسب‌وکار فعال قابل مشاهده‌اند. نقش لبه فقط دو نما را می‌خواند. شاخص‌های افزوده برای کنترل یکتایی جزئی و پیمایش روابط در ادامه آمده‌اند.
+
+```sql
+CREATE UNIQUE INDEX uq_business_default ON businesses (is_default) WHERE is_default = TRUE;
+CREATE UNIQUE INDEX uq_business_primary_short_domain ON business_domains (business_id)
+    WHERE domain_role = 'SHORT_LINK' AND is_primary = TRUE AND status = 'ACTIVE';
+CREATE UNIQUE INDEX uq_business_default_sender_line ON business_sender_lines (business_id) WHERE is_default = TRUE;
+CREATE INDEX ix_business_lines_sender ON business_sender_lines (sender_line_id);
+CREATE INDEX ix_business_consents_lookup ON contact_business_consents (business_id, opted_out, contact_id);
+CREATE INDEX ix_campaign_business ON campaigns (business_id);
+CREATE INDEX ix_campaign_short_domain ON campaigns (short_domain_id);
+CREATE UNIQUE INDEX uq_short_links_host_code ON short_links (short_domain_host, short_code) WHERE short_domain_host <> '';
+CREATE UNIQUE INDEX uq_edge_short_links_host_code ON edge_short_links (short_domain_host, short_code) WHERE short_domain_host <> '';
+CREATE INDEX ix_click_events_business ON click_events (business_id, clicked_at);
+CREATE INDEX ix_consent_audit_business ON consent_audit_logs (business_id, contact_id);
+CREATE INDEX ix_otp_client_business ON otp_client_apps (business_id);
+```
+
+### روابط و نگهداری
+
+رابطهٔ `(business_id, short_domain_id)` به `business_domains(business_id, domain_id)` اشاره دارد. کلیدهای مرکب خطوط و رضایت به‌ترتیب `(business_id, sender_line_id)` و `(contact_id, business_id)` هستند. دادهٔ رضایت و نشان بایگانی می‌شود. حذف سطر مجوز فقط در جایگزینی مصوب خطوط مجاز است. مدت نگهداری کلیک و دفتر رضایت تابع سیاست جدول والد است. تا تکمیل نگاشت، یکتایی قدیمی کد و احراز هویت OTP حفظ می‌شوند. ستون جدید والد کلیک به همهٔ پارتیشن‌ها منتقل می‌شود.
+
+```mermaid
+erDiagram
+    businesses ||--o{ business_domains : owns
+    businesses ||--o{ business_sender_lines : permits
+    sms_sender_lines ||--o{ business_sender_lines : shares
+    contacts ||--o{ contact_business_consents : records
+    businesses ||--o{ contact_business_consents : scopes
+    businesses |o--o{ campaigns : sponsors
+    business_domains |o--o{ campaigns : brands
+    businesses |o--o{ consent_audit_logs : audits
+    businesses |o--o{ click_events : attributes
+    businesses |o--o{ otp_client_apps : identifies
+```

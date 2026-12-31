@@ -3224,6 +3224,10 @@ URI نوع خطا URN ثابت است. برای روش نامجاز روی مس�
 | `ERR-SYS-009` | `500` | `urn:crm:problem:sys:009` | خطای پیش‌بینی‌نشده در سرور ثبت شده است. | trace_id را برای بررسی بدهید و برای retry mutation همان کلید را نگه دارید. |
 | `ERR-SYS-010` | `503` | `urn:crm:problem:sys:010` | وابستگی موقتاً در دسترس نیست یا پذیرش را نمی‌توان قطعی کرد. | پس از وقفه با همان کلید تلاش کنید. |
 | `ERR-SYS-011` | `405` | `urn:crm:problem:sys:011` | روش HTTP برای مسیر موجود مجاز نیست. | از هدر Allow روش پشتیبانی‌شده را انتخاب کنید. |
+| `ERR-BIZ-001` | `404` | `urn:crm:problem:biz:001` | کسب‌وکار یافت نشد | مالک را بازخوانی کنید. |
+| `ERR-BIZ-002` | `409` | `urn:crm:problem:biz:002` | نام میزبان قبلاً ثبت شده است | نام دیگری ثبت کنید. |
+| `ERR-BIZ-003` | `422` | `urn:crm:problem:biz:003` | دامنه غیرفعال یا متعلق به نشان دیگر است | مالک و تأیید DNS و TLS را کنترل کنید. |
+| `ERR-BIZ-004` | `422` | `urn:crm:problem:biz:004` | خط ارسال برای این نشان مجاز نیست | خط تبلیغاتی مجاز را انتخاب کنید. |
 
 
 ## 5. هم‌ترازی OpenAPI 3.1 و تولید کد
@@ -3267,3 +3271,48 @@ URI نوع خطا URN ثابت است. برای روش نامجاز روی مس�
 | `API-ASM-01` | [ASSUMPTION - Pending Supervisor Confirmation] سهمیه‌های HTTP پیشنهادی، تلورانس امضای DLR و بازنمایی امن receipt کلید یک‌بارصدور در `60 s` به آزمون بار و امنیت نیاز دارند. پیش‌فرض‌های مصوب OTP قابل تنظیم باقی می‌مانند. |
 | `API-ASM-02` | [ASSUMPTION - Pending Supervisor Confirmation] الگوی سازمانی OIDC/PKCE، اتصال CSRF و طول عمر JWT/refresh پیشنهاد شده‌اند. IdP و مسیر callback نیاز به تایید دارند. |
 | `API-ASM-03` | [ASSUMPTION - Pending Supervisor Confirmation] حدود AST، payload الگو، کم‌اطمینانی تصویر، MIME، شمار فایل و اندازهٔ بارگذاری اعداد آغاز آزمون‌اند. |
+
+## 7. قرارداد مدیریت کسب‌وکار مطابق [ADR-008](../adrs/ADR-008-multi-business-domains-and-matomo.md)
+
+انتشار این قرارداد برای پیاده‌سازی در PR #29 است. همهٔ مسیرها روی شبکهٔ خصوصی، با توکن `bearerAuth` و نقش `PLATFORM_ADMIN` اجرا می‌شوند. هر POST به `Idempotency-Key` طبق سیاست ۲۴ ساعته نیاز دارد. خطاها از `ProblemResponse` با `application/problem+json` و کاتالوگ بخش ۴ استفاده می‌کنند. درخواست بدون هویت 401 و نقش نامجاز 403 می‌گیرد.
+
+| ID | Method & Path | Request | Response | Domain errors |
+| --- | --- | --- | --- | --- |
+| `API-BIZ-01` | `GET /api/v1/businesses` | `—` | `200 BusinessPage` |  |
+| `API-BIZ-02` | `POST /api/v1/businesses` | `BusinessCreate` | `201 Business` |  |
+| `API-BIZ-03` | `GET /api/v1/businesses/{business_id}` | `—` | `200 BusinessDetails` | ERR-BIZ-001 |
+| `API-BIZ-04` | `PATCH /api/v1/businesses/{business_id}` | `BusinessPatch` | `200 Business` | ERR-BIZ-001 |
+| `API-BIZ-05` | `GET /api/v1/businesses/{business_id}/domains` | `—` | `200 BusinessDomainList` | ERR-BIZ-001 |
+| `API-BIZ-06` | `POST /api/v1/businesses/{business_id}/domains` | `DomainRegister` | `201 BusinessDomain` | ERR-BIZ-001, ERR-BIZ-002 |
+| `API-BIZ-07` | `PATCH /api/v1/businesses/{business_id}/domains/{domain_id}` | `DomainPatch` | `200 BusinessDomain` | ERR-BIZ-001, ERR-BIZ-003 |
+| `API-BIZ-08` | `DELETE /api/v1/businesses/{business_id}/domains/{domain_id}` | `—` | `204 No Content` | ERR-BIZ-001, ERR-BIZ-003 |
+| `API-BIZ-09` | `POST /api/v1/businesses/{business_id}/domains/{domain_id}/verify` | `—` | `200 BusinessDomain` | ERR-BIZ-001, ERR-BIZ-003 |
+| `API-BIZ-10` | `PUT /api/v1/businesses/{business_id}/sender-lines` | `BusinessLines` | `200 BusinessLines` | ERR-BIZ-001, ERR-BIZ-004 |
+
+در فهرست نشان‌ها `cursor`، `limit` و `status` اختیاری هستند. ترتیب بر اساس زمان ایجاد و شناسه ثابت است. جزئیات شامل دامنه‌ها و خطوط مجاز است. هر نام میزبان کوچک و بدون طرح یا مسیر ثبت می‌شود. ثبت تکراری حتی برای مالک دیگر 409 می‌گیرد. بررسی DNS و TLS با پاسخ 200 وضعیت مشاهده‌شده را برمی‌گرداند. فعال‌سازی فقط پس از تأیید هر دو و به‌صورت اتمیک با تعیین دامنهٔ اصلی مجاز است. دامنهٔ دارای وابستگی تاریخی حذف نمی‌شود. جایگزینی خطوط با فهرست خالی همهٔ مجوزها را پاک می‌کند. درخواست تکراری با شناسهٔ خط یکسان یا دو پیش‌فرض رد می‌شود.
+
+در `CreateCampaignRequest`، `UpdateCampaignRequest` و `Campaign` شناسه‌های `business_id` و `short_domain_id` اختیاری هستند. در `API-CRM-05/06` پارامتر پرس‌وجوی `business_id` مقدار مؤثر `effective_opt_out_marketing` را به پاسخ می‌افزاید. این مسیرها خواندنی هستند. بدنهٔ `API-CRM-08` با `MarketingOptOutRequest` همچنان شیء خالی می‌پذیرد. شناسهٔ اختیاری دامنهٔ لغو را به یک نشان محدود می‌کند. شناسهٔ نامعتبر `ERR-BIZ-001` می‌گیرد. برای `API-OQ-01` بررسی فعال بودن مقصد متعلق به همان نشان پیش‌شرط صدور توکن است.
+
+نمونهٔ ثبت دامنه با دادهٔ آزمایشی
+
+```json
+{"hostname":"go.example.invalid","domain_role":"SHORT_LINK"}
+```
+
+### کنترل سازگاری و نمونهٔ درخواست
+
+در `API-CMP-01` و `API-CMP-04` خطای `ERR-BIZ-001` به مالک و `ERR-BIZ-003` به دامنه و `ERR-BIZ-004` به خط اشاره می‌کند. در حالت قدیمی، رضایت سراسری همان معنای پیشین را دارد. در درخواست جدید اگر منع سراسری برقرار باشد، بازگشت رضایت نشان به تنهایی ارسال را مجاز نمی‌کند.
+
+نمونهٔ درخواست لغو برای یک کسب‌وکار در `API-CRM-08`
+
+```json
+{"business_id":"01940000-0000-7000-8000-000000000001"}
+```
+
+نمونهٔ ثبت کسب‌وکار با مرجع منطقی مخزن اسرار در `API-BIZ-02`
+
+```json
+{"code":"demo","name_fa":"نمونه","matomo_site_id":7,"default_utm_source":"sms","matomo_token_ref":"vault/demo/tracker"}
+```
+
+در `API-BIZ-04` و `API-BIZ-07` مقدار null برای شناسهٔ سایت، ارث‌بری یا توقف ارسال را طبق ADR-008 اعمال می‌کند. حذف فیلد از PATCH مقدار را حفظ می‌کند. مرجع توکن فقط در ورودی پذیرفته می‌شود. پاسخ فهرست، جزئیات، خطا و رویداد حسابرسی مقدار آن را بازتاب نمی‌دهد. ثبت و تغییر تنظیمات تحلیل فقط با نقش مدیر سامانه و بررسی تعلق منبع به نشان انجام می‌شود.

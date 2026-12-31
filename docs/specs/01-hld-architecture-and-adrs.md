@@ -455,6 +455,7 @@ sequenceDiagram
 | [ADR-005](../adrs/ADR-005-click-attribution-and-analytics-stack.md) | `Accepted` | دفتر دست‌اول روی PostgreSQL با ورود RabbitMQ و Self-Hosted Matomo در شبکهٔ داخلی |
 | [ADR-006](../adrs/ADR-006-onprem-ocr-printed-table-pipeline.md) | `Accepted` | OCR محلی نمایهٔ `DBEAVER_GRID_12COL` با OpenCV، صفر خروج به اینترنت و بازبینی انسانی |
 | [ADR-007](../adrs/ADR-007-deployment-and-shortlink-edge-topology.md) | `Accepted` | استقرار تک‌مستاجری کانتینری برنامه روی `SMS-hub` متصل به `postgress` مشترک (نگارش مستندات روی macOS)، دو سطح عمومی و `IMMEDIATE_POST_COMMIT_PURGE` در مخزن خصوصی تصویر |
+| [ADR-008](../adrs/ADR-008-multi-business-domains-and-matomo.md) | `Accepted` | مالکیت دامنه، رضایت هر نشان و مسیریابی Matomo |
 
 `SPEC-02` مدل داده و چرخهٔ وضعیت، `SPEC-03` قرارداد OpenAPI 3.1 و خطاهای `application/problem+json`، اسناد `SPEC-04` قواعد تفصیلی و سناریوهای پذیرش، `SPEC-05` اهداف سطح خدمت و بازنشانی بحران، و `SPEC-06` آزمون‌های قابل ردیابی را تکمیل می‌کنند.
 
@@ -467,3 +468,7 @@ sequenceDiagram
 | `HLD-OQ-03` | مهلت کلید تکرارپذیری، سقف‌های ضدپمپاژ، ظرفیت دقیق بافر، اهداف بازیابی، و مدت نگهداری کلیک و فایل OCR در `SPEC-02`، `SPEC-03` و `SPEC-05` تعیین می‌شوند. |
 | `HLD-OQ-04` | دامنه و محل استقرار، مسیر خصوصی صفحهٔ مقصد به Matomo، پوشش Geo-IP ایران، بنچمارک موتور OCR محلی و دسترسی به بسته‌ها و تصاویر کانتینری به اعتبارسنجی محیط هدف نیاز دارند. |
 | `HLD-OQ-05` | مقادیر `HLD-TGT-01` تا `HLD-TGT-04`، `HLD-ASM-01`، برنامهٔ `ADR-004-A1` و حدود بازنگری ADRها، مبنای اولیهٔ پیشنهادی‌اند. آستانه‌های جزئی بدون اندازه‌گیری در محیط هدف به SLO تولید تبدیل نمی‌شوند. |
+
+## الحاقیهٔ [ADR-008](../adrs/ADR-008-multi-business-domains-and-matomo.md)
+
+در هلدینگ، CRM مشترک است. پنل مالک دامنه و خطوط را تعیین می‌کند. لبه فقط دو نمای خواندنی دارد. تحلیلگر مقصد هر کلیک را در پیام خروجی ثابت می‌کند. انتشار قرارداد در PR #28 و فعال‌سازی اجرا در PR #29 است.
