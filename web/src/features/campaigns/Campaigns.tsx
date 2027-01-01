@@ -24,6 +24,7 @@ type Domain = {
 };
 type Detail = { domains: Domain[]; sender_lines: { sender_line_id: string }[] };
 type Campaign = {
+  created_at: string;
   campaign_id: string;
   name: string;
   business_id: string;
@@ -412,10 +413,7 @@ function DetailPanel({
                 {fmt(c.estimated_cost_irr)} ریال
               </article>
               {tab === "delivery" ? (
-                <p>
-                  گزارش تفکیکی گیرندگان و تحویل در این نسخه از سرویس ارائه
-                  نمی‌شود.
-                </p>
+                <Delivery campaign={c} detail />
               ) : (
                 <>
                   {c.scheduled_at && (
@@ -595,11 +593,7 @@ export function Campaigns() {
                     <span className="badge">{labels[c.status]}</span>
                   </td>
                   <td>{fmt(c.snapshot_recipient_count)}</td>
-                  <td>—</td>
-                  <td>—</td>
-                  <td>{fmt(c.snapshot_part_count)}</td>
-                  <td>{fmt(c.estimated_cost_irr)}</td>
-                  <td>—</td>
+                  <Delivery campaign={c} />
                 </tr>
               ))}
             </tbody>
@@ -620,5 +614,71 @@ export function Campaigns() {
         </Drawer>
       )}
     </section>
+  );
+}
+
+function Delivery({
+  campaign: c,
+  detail = false,
+}: {
+  campaign: Campaign;
+  detail?: boolean;
+}) {
+  const { admin, user } = useSession();
+  const summary = useQuery({
+    queryKey: [root, c.campaign_id, "summary"],
+    enabled:
+      !!c.snapshot_revision &&
+      (admin ||
+        user.roles.some((r) => ["CAMPAIGN_MANAGER", "ANALYST"].includes(r))),
+    staleTime: 60000,
+    queryFn: () =>
+      api<{
+        delivered_count: number;
+        dlr_reconciliation_pending_count: number;
+      }>(root + "/" + c.campaign_id + "/analytics/summary"),
+  });
+  const costs = useQuery({
+    queryKey: ["/reports/costs", c.campaign_id],
+    enabled:
+      !!c.snapshot_revision &&
+      Date.now() - Date.parse(c.created_at) < 366 * 86400000,
+    staleTime: 60000,
+    queryFn: () =>
+      api<{ net_billed_cost_irr: number | null; ledger_entry_count: number }>(
+        "/reports/costs" +
+          query({
+            from: c.created_at,
+            to: new Date().toISOString(),
+            traffic_type: "CAMPAIGN",
+            campaign_id: c.campaign_id,
+          }),
+      ),
+  });
+  const delivered = fmt(summary.data?.delivered_count),
+    actual = fmt(
+      costs.data?.ledger_entry_count ? costs.data.net_billed_cost_irr : null,
+    );
+  if (detail)
+    return (
+      <>
+        <p>
+          تحویل {delivered} · منتظر گزارش{" "}
+          {fmt(summary.data?.dlr_reconciliation_pending_count)} · قطعی {actual}{" "}
+          ریال
+        </p>
+        <small>فهرست گیرندگان و تعداد ارسال در دسترس نیست.</small>
+        <ErrorBox error={summary.error} retry={summary.refetch} />
+        <ErrorBox error={costs.error} retry={costs.refetch} />
+      </>
+    );
+  return (
+    <>
+      <td>—</td>
+      <td>{delivered}</td>
+      <td>{fmt(c.snapshot_part_count)}</td>
+      <td>{fmt(c.estimated_cost_irr)}</td>
+      <td>{actual}</td>
+    </>
   );
 }

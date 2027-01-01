@@ -47,9 +47,22 @@ export function Shell({ children }: { children: ReactNode }) {
     ["tags", "برچسب‌ها", Tags, contacts],
     ["attributes", "ویژگی‌ها", SlidersHorizontal, segments],
     ["segments", "گروه‌های مخاطب", Workflow, segments],
-    ["campaigns", "کمپین‌ها", Send, true],
-    ["ocr", "ورود با OCR", ScanLine, true],
-    ["otp", "درگاه OTP", ShieldCheck, true],
+    [
+      "campaigns",
+      "کمپین‌ها",
+      Send,
+      admin ||
+        user.roles.some((r) =>
+          ["CAMPAIGN_MANAGER", "ANALYST", "VIEWER"].includes(r),
+        ),
+    ],
+    [
+      "ocr",
+      "ورود با OCR",
+      ScanLine,
+      admin || user.roles.includes("CRM_OCR_OPERATOR"),
+    ],
+    ["otp", "درگاه OTP", ShieldCheck, admin],
     ["analytics", "تحلیل کلیک و هزینه", ChartColumn, true],
   ] as const;
   return (
