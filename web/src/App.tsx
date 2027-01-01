@@ -6,8 +6,11 @@ import { Contacts } from "./features/crm/Contacts";
 import { Attributes } from "./features/crm/Attributes";
 import { Tags } from "./features/crm/Tags";
 import { Segments } from "./features/segments/Segments";
+import { Campaigns } from "./features/campaigns/Campaigns";
+import { Ocr } from "./features/ocr/Ocr";
+import { Otp } from "./features/otp/Otp";
 function Protected() {
-  const { admin, contacts, segments } = useSession();
+  const { user, admin, contacts, segments } = useSession();
   return (
     <Shell>
       <Routes>
@@ -29,23 +32,22 @@ function Protected() {
             <Route path="/segments" element={<Segments />} />
           </>
         )}
-        {Object.entries({
-          campaigns: "کمپین‌ها",
-          ocr: "ورود با OCR",
-          otp: "درگاه OTP",
-          analytics: "تحلیل کلیک و هزینه",
-        }).map(([path, label]) => (
-          <Route
-            key={path}
-            path={"/" + path}
-            element={
-              <section className="empty">
-                <h1>{label}</h1>برنامه‌ریزی برای مرحله{" "}
-                {path === "analytics" ? "۳" : "۲"}
-              </section>
-            }
-          />
-        ))}
+        {(admin ||
+          user.roles.some((r) =>
+            ["CAMPAIGN_MANAGER", "ANALYST", "VIEWER"].includes(r),
+          )) && <Route path="/campaigns" element={<Campaigns />} />}
+        {(admin || user.roles.includes("CRM_OCR_OPERATOR")) && (
+          <Route path="/ocr" element={<Ocr />} />
+        )}
+        {admin && <Route path="/otp" element={<Otp />} />}
+        <Route
+          path="/analytics"
+          element={
+            <section className="empty">
+              <h1>تحلیل کلیک و هزینه</h1>برنامه‌ریزی برای مرحله ۳
+            </section>
+          }
+        />
         <Route
           path="*"
           element={

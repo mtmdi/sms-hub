@@ -8,6 +8,38 @@ export type ProblemDetails = {
   errors?: { field: string; reason: string; code: string }[];
 };
 const messages: Record<string, string> = {
+  "ERR-CMP-001": "الگو، خط تبلیغاتی، زمان یا مقصد/UTM قید ورودی را ندارد.",
+  "ERR-CMP-002": "کمپین مجاز پیدا نشد.",
+  "ERR-CMP-003": "گذار در وضعیت فعلی مجاز نیست یا عملیات پیشین در جریان است.",
+  "ERR-CMP-004": "نسخهٔ snapshot با نسخهٔ تصویب‌پذیر برابر نیست.",
+  "ERR-CMP-005": "برآورد بیشتر از بودجهٔ کمپین است.",
+  "ERR-CMP-006": "ماندهٔ معتبر کافی یا snapshot موجودی تازه در دسترس نیست.",
+  "ERR-CMP-007": "ساعات سکوت یا علت توقف هنوز ادامهٔ اجرا را منع می‌کند.",
+  "ERR-SMS-001": "نمونه، جای‌نگهدار، طول پیوند یا پسوند نامعتبر است.",
+  "ERR-SMS-002": "حساب ارائه‌دهندهٔ مجاز پیدا نشد.",
+  "ERR-SMS-003": "بازهٔ تعرفه هم‌پوشان است یا نسخهٔ تاریخی باید حفظ شود.",
+  "ERR-SMS-004": "بازهٔ زمانی یا ترکیب فیلتر هزینه ناسازگار است.",
+  "ERR-SMS-005": "امضای DLR یا timestamp حساب نامعتبر است.",
+  "ERR-SMS-006": "مبدأ یا حساب برای webhook فعال نیست.",
+  "ERR-SMS-007": "وضعیت یا مرجع DLR با پروفایل آداپتور منطبق نیست.",
+  "ERR-SMS-008": "هویت DLR سابق با معنای متعارض بازپخش شده است.",
+  "ERR-OTP-001": "شماره به هویت همراه معتبر تبدیل نشد.",
+  "ERR-OTP-002": "tokens یا purpose با پترن و برنامه سازگار نیست.",
+  "ERR-OTP-003": "نگاشت پترن یا خط خدماتی معتبر در دسترس یا مجاز نیست.",
+  "ERR-OTP-004": "cooldown شماره، سقف یا نرخ برنامه عبور کرده است.",
+  "ERR-OTP-005": "رزرو، سهمیه یا ثبت dispatch قطعی نیست.",
+  "ERR-OTP-006": "dispatch متعلق به برنامه یا حساب مدیریتی مجاز نیست.",
+  "ERR-OTP-007":
+    "app_key تکراری، چرخش متعارض یا تنظیم ناسازگار با وضعیت فعال است.",
+  "ERR-OTP-008": "نگاشت نسخهٔ پترن برای حساب و خط قبلاً ثبت شده است.",
+  "ERR-OCR-001": "هندسه، نگاشت یا نسخهٔ قالب نامعتبر است.",
+  "ERR-OCR-002": "قالب مجاز یا نسخهٔ فعال پیدا نشد.",
+  "ERR-OCR-003": "اندازهٔ فایل یا مجموع multipart فراتر از حد است.",
+  "ERR-OCR-004": "ردیف، دسته یا تصویر در قلمرو مجاز پیدا نشد.",
+  "ERR-OCR-005": "نسخهٔ تصویر طبق سیاست نگهداری پاک شده است.",
+  "ERR-OCR-006": "وضعیت برای بازبینی/ثبت مناسب نیست یا revision منقضی شده است.",
+  "ERR-OCR-007":
+    "ردیف مشمول INVALID، خطای مسدودکننده یا سیاست/تصمیم نامعتبر است.",
   "ERR-AUTH-001": "نشست معتبر نیست. دوباره وارد شوید.",
   "ERR-AUTH-002": "دسترسی کافی ندارید.",
   "ERR-AUTH-003": "کد ورود معتبر نیست.",
@@ -43,6 +75,7 @@ export async function api<T>(
   body?: unknown,
   etag?: string,
   key = crypto.randomUUID(),
+  onTag?: (t: string) => void,
 ): Promise<T> {
   const headers: Record<string, string> = {
     "X-Request-Id": crypto.randomUUID(),
@@ -51,12 +84,13 @@ export async function api<T>(
   if (jwt && path != "/auth/login") headers.Authorization = "Bearer " + jwt;
   if (method === "POST" && path != "/segments/preview")
     headers["Idempotency-Key"] = key;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined && !(body instanceof FormData))
+    headers["Content-Type"] = "application/json";
   if (etag) headers["If-Match"] = etag;
   const res = await fetch("/api/v1" + path, {
     method,
     headers,
-    body: JSON.stringify(body),
+    body: body instanceof FormData ? body : JSON.stringify(body),
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
@@ -71,6 +105,7 @@ export async function api<T>(
       error_code: p?.error_code ?? "",
     });
   }
+  onTag?.(res.headers.get("ETag") ?? "");
   return res.status === 204 ? (undefined as T) : res.json();
 }
 export type Page<T> = {
@@ -146,4 +181,42 @@ export async function tag(id: string, row: Version) {
     ).join("") +
     '"'
   );
+}
+
+export async function versioned<T>(path: string) {
+  let etag = "";
+  const data = await api<T>(
+    path,
+    "GET",
+    undefined,
+    undefined,
+    undefined,
+    (t) => (etag = t),
+  );
+  return { data, etag };
+}
+export type Provider = {
+  provider_id: string;
+  provider_code: string;
+  is_active: boolean;
+  account_line_type: string;
+  sender_lines: {
+    line_id: string;
+    line_type: string;
+    line_number: string;
+    is_active: boolean;
+  }[];
+};
+export function lines(providers: Provider[], kind: string) {
+  return providers
+    .filter((p) => p.is_active && p.account_line_type === kind)
+    .flatMap((p) =>
+      (p.sender_lines ?? [])
+        .filter((l) => l.line_type === kind && l.is_active)
+        .map((l) => ({
+          ...l,
+          provider_id: p.provider_id,
+          provider_code: p.provider_code,
+        })),
+    );
 }

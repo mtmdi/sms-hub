@@ -401,3 +401,64 @@ fieldset {
     font-size: 20px;
   }
 }
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1rem;
+  margin-block: 1rem;
+  align-items: start;
+}
+.review fieldset,
+.review article {
+  min-width: 0;
+  margin: 0;
+}
+.review .scroll,
+.photo {
+  overflow: auto;
+  max-height: 65vh;
+}
+.review input {
+  min-width: 9rem;
+}
+.review thead {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface);
+}
+.review small,
+meter {
+  display: block;
+}
+meter {
+  width: 100%;
+  margin-block: 0.6rem;
+  accent-color: var(--color-accent);
+}
+.warm,
+.review tr.warm td {
+  background: color-mix(in srgb, var(--color-warning) 15%, var(--bg-surface));
+}
+.invalid {
+  display: block;
+  color: var(--color-danger);
+  font-weight: 700;
+}
+.drop {
+  padding: 1.3rem;
+  border: 1px dashed var(--color-accent);
+  border-radius: 12px;
+}
+button[aria-pressed="true"],
+.gsm {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--bg-surface));
+  color: var(--color-accent);
+}
+@media (max-width: 950px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .photo {
+    max-height: 40vh;
+  }
+}
