@@ -78,8 +78,8 @@ export class ApiError extends Error {
 export const sessionKey = "hub.jwt";
 // Only PKCE sessions may refresh. Never replace a manually supplied bearer
 // with credentials from a previous browser session.
-const refreshKey = "hub.refreshable";
-function csrfCookie() {
+export const refreshKey = "hub.refreshable";
+export function csrfCookie() {
   return document.cookie.match(/(?:^|; *)__Host-admin_csrf=([^;]+)/)?.[1];
 }
 export function bindRefresh(enabled: boolean) {
@@ -90,16 +90,31 @@ export function bindRefresh(enabled: boolean) {
 let pending: Promise<string> | undefined;
 function refresh(jwt: string, csrf: string) {
   pending ??= fetch("/api/v1/auth/refresh", {
-    method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-    headers: { "X-CSRF-Token": csrf, "Idempotency-Key": crypto.randomUUID(), "X-Request-Id": crypto.randomUUID() },
-  }).then(async (response) => {
-    const token = response.ok && (await response.json()).access_token;
-    if (typeof token !== "string" || !token || sessionStorage.getItem(sessionKey) !== jwt)
-      throw new Error("Session expired");
-    bindRefresh(true);
-    sessionStorage.setItem(sessionKey, token);
-    return token;
-  }).finally(() => { pending = undefined; });
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    redirect: "error",
+    headers: {
+      "X-CSRF-Token": csrf,
+      "Idempotency-Key": crypto.randomUUID(),
+      "X-Request-Id": crypto.randomUUID(),
+    },
+  })
+    .then(async (response) => {
+      const token = response.ok && (await response.json()).access_token;
+      if (
+        typeof token !== "string" ||
+        !token ||
+        sessionStorage.getItem(sessionKey) !== jwt
+      )
+        throw new Error("Session expired");
+      bindRefresh(true);
+      sessionStorage.setItem(sessionKey, token);
+      return token;
+    })
+    .finally(() => {
+      pending = undefined;
+    });
   return pending;
 }
 
@@ -117,7 +132,10 @@ export async function api<T>(
   };
   const jwt = sessionStorage.getItem(sessionKey);
   if (jwt && path != "/auth/login") headers.Authorization = "Bearer " + jwt;
-  if (method === "POST" && path != "/segments/preview")
+  if (
+    (method === "POST" && path != "/segments/preview") ||
+    path.endsWith("/cancel")
+  )
     headers["Idempotency-Key"] = key;
   if (body !== undefined && !(body instanceof FormData))
     headers["Content-Type"] = "application/json";
@@ -131,10 +149,19 @@ export async function api<T>(
     redirect: "error",
   });
   if (!res.ok) {
-    if (res.status === 401 && jwt && !retried && path !== "/auth/login" &&
-        sessionStorage.getItem(refreshKey)) {
+    if (
+      res.status === 401 &&
+      jwt &&
+      !retried &&
+      path !== "/auth/login" &&
+      sessionStorage.getItem(refreshKey)
+    ) {
       const csrf = csrfCookie();
-      if (csrf && csrf === sessionStorage.getItem(refreshKey) && sessionStorage.getItem(sessionKey) === jwt) {
+      if (
+        csrf &&
+        csrf === sessionStorage.getItem(refreshKey) &&
+        sessionStorage.getItem(sessionKey) === jwt
+      ) {
         const renewed = await refresh(jwt, csrf).catch(() => null);
         if (renewed) return api<T>(path, method, body, etag, key, onTag, true);
       }

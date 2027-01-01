@@ -7,25 +7,39 @@ package sqlcgen
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const aggregateCostReport = `-- name: AggregateCostReport :one
+WITH scoped AS (SELECT l.created_at, l.ledger_entry_id, l.dedup_namespace, l.dedup_key, l.traffic_type, l.campaign_id, l.client_app_id, l.scope_id, l.reference_dispatch_id, l.attempt_id, l.provider_id, l.line_id, l.tariff_id, l.encoding, l.part_count, l.unit_tariff_irr, l.estimated_cost_irr, l.final_billed_cost_irr, l.billed_delta_irr, l.entry_type, l.provider_fact_ref, l.delivery_status FROM public.sms_cost_ledger l
+WHERE l.created_at >= $1
+  AND l.created_at < $2
+  AND ($3::traffic_type IS NULL OR traffic_type = $3::traffic_type)
+  AND ($4::uuid IS NULL OR l.campaign_id = $4::uuid)
+  AND ($5::uuid IS NULL OR l.client_app_id = $5::uuid)
+  AND ($6::uuid IS NULL OR l.provider_id = $6::uuid)
+  AND ($7::uuid IS NULL
+   OR l.campaign_id IN (SELECT c.campaign_id FROM public.campaigns c WHERE c.business_id=$7)
+   OR l.client_app_id IN (SELECT a.client_app_id FROM public.otp_client_apps a WHERE a.business_id=$7)))
 SELECT
+    (SELECT coalesce(jsonb_agg(to_jsonb(days) ORDER BY days.day),'[]')::jsonb FROM (
+       SELECT (created_at AT TIME ZONE 'Asia/Tehran')::date AS day,
+         coalesce(sum(part_count) FILTER (WHERE entry_type='ESTIMATE'),0)::bigint AS parts,
+         sum(CASE WHEN entry_type='ESTIMATE' THEN estimated_cost_irr WHEN entry_type='REFUND' THEN -abs(billed_delta_irr) ELSE billed_delta_irr END)::bigint AS cost_irr
+       FROM scoped GROUP BY 1) days)::jsonb AS daily,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN part_count ELSE 0 END) FILTER(WHERE encoding='GSM7'),0)::bigint AS gsm7_parts,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN estimated_cost_irr WHEN entry_type='REFUND' THEN -abs(billed_delta_irr) ELSE billed_delta_irr END) FILTER(WHERE encoding='GSM7'),0)::bigint AS gsm7_cost_irr,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN part_count ELSE 0 END) FILTER(WHERE encoding='UCS2'),0)::bigint AS ucs2_parts,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN estimated_cost_irr WHEN entry_type='REFUND' THEN -abs(billed_delta_irr) ELSE billed_delta_irr END) FILTER(WHERE encoding='UCS2'),0)::bigint AS ucs2_cost_irr,
     COALESCE(SUM(estimated_cost_irr) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS estimated_cost_irr,
     COALESCE(SUM(billed_delta_irr) FILTER (WHERE entry_type = 'RECONCILIATION_ADJUSTMENT'), 0)::bigint AS reconciled_billed_cost_irr,
     COALESCE(SUM(ABS(billed_delta_irr)) FILTER (WHERE entry_type = 'REFUND'), 0)::bigint AS refunded_cost_irr,
     COALESCE(SUM(part_count) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS total_parts,
     COUNT(*)::bigint AS ledger_entry_count
-FROM public.sms_cost_ledger
-WHERE created_at >= $1
-  AND created_at < $2
-  AND ($3::traffic_type IS NULL OR traffic_type = $3::traffic_type)
-  AND ($4::uuid IS NULL OR campaign_id = $4::uuid)
-  AND ($5::uuid IS NULL OR client_app_id = $5::uuid)
-  AND ($6::uuid IS NULL OR provider_id = $6::uuid)
+FROM scoped
 `
 
 type AggregateCostReportParams struct {
@@ -35,14 +49,20 @@ type AggregateCostReportParams struct {
 	CampaignID  pgtype.UUID     `json:"campaign_id"`
 	ClientAppID pgtype.UUID     `json:"client_app_id"`
 	ProviderID  pgtype.UUID     `json:"provider_id"`
+	BusinessID  pgtype.UUID     `json:"business_id"`
 }
 
 type AggregateCostReportRow struct {
-	EstimatedCostIrr        int64 `json:"estimated_cost_irr"`
-	ReconciledBilledCostIrr int64 `json:"reconciled_billed_cost_irr"`
-	RefundedCostIrr         int64 `json:"refunded_cost_irr"`
-	TotalParts              int64 `json:"total_parts"`
-	LedgerEntryCount        int64 `json:"ledger_entry_count"`
+	Daily                   json.RawMessage `json:"daily"`
+	Gsm7Parts               int64           `json:"gsm7_parts"`
+	Gsm7CostIrr             int64           `json:"gsm7_cost_irr"`
+	Ucs2Parts               int64           `json:"ucs2_parts"`
+	Ucs2CostIrr             int64           `json:"ucs2_cost_irr"`
+	EstimatedCostIrr        int64           `json:"estimated_cost_irr"`
+	ReconciledBilledCostIrr int64           `json:"reconciled_billed_cost_irr"`
+	RefundedCostIrr         int64           `json:"refunded_cost_irr"`
+	TotalParts              int64           `json:"total_parts"`
+	LedgerEntryCount        int64           `json:"ledger_entry_count"`
 }
 
 func (q *Queries) AggregateCostReport(ctx context.Context, arg AggregateCostReportParams) (AggregateCostReportRow, error) {
@@ -53,9 +73,15 @@ func (q *Queries) AggregateCostReport(ctx context.Context, arg AggregateCostRepo
 		arg.CampaignID,
 		arg.ClientAppID,
 		arg.ProviderID,
+		arg.BusinessID,
 	)
 	var i AggregateCostReportRow
 	err := row.Scan(
+		&i.Daily,
+		&i.Gsm7Parts,
+		&i.Gsm7CostIrr,
+		&i.Ucs2Parts,
+		&i.Ucs2CostIrr,
 		&i.EstimatedCostIrr,
 		&i.ReconciledBilledCostIrr,
 		&i.RefundedCostIrr,

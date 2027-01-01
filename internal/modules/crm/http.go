@@ -40,6 +40,10 @@ var routes = []endpoint{
 	{"POST", "/api/v1/segments", segments, managers},
 	{"GET", "/api/v1/segments", segments, managers},
 	{"PATCH", "/api/v1/segments/{segment_id}", segments, managers},
+	{"GET", "/api/v1/tags", "tags", managers},
+	{"POST", "/api/v1/tags", "tags", operators},
+	{"DELETE", "/api/v1/tags/{tag_id}", "tags", operators},
+	{"PUT", "/api/v1/contacts/{contact_id}/tags", "contact_tags", operators},
 }
 
 type backend interface {
@@ -154,7 +158,7 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 		x.business = params.Get("business_id")
 		params.Del("business_id")
 	}
-	for _, name := range []string{"contact_id", "segment_id", "attribute_key"} {
+	for _, name := range []string{"tag_id", "contact_id", "segment_id", "attribute_key"} {
 		if id := chi.URLParam(r, name); id != "" {
 			if name == "attribute_key" {
 				if !keyPattern.MatchString(id) {
@@ -166,7 +170,17 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 			x.id = id
 		}
 	}
+	if ep.method == "DELETE" {
+		if r.URL.RawQuery != "" {
+			return x, bad
+		}
+		return x, nil
+	}
+	if (params.Has("q") || params.Has("tag_id")) && (ep.kind != contacts || x.id != "") {
+		return x, bad
+	}
 	if ep.method == "GET" {
+
 		if x.id != "" && len(params) != 0 {
 			return x, bad
 		}
@@ -183,7 +197,7 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 		if len(r.Header.Values("If-Match")) != 1 {
 			return x, stale
 		}
-	} else if ep.kind != previewOp {
+	} else if ep.kind != previewOp && ep.method != "PUT" {
 		x.key = r.Header.Get("Idempotency-Key")
 		if !validID(x.key, '4') || len(r.Header.Values("Idempotency-Key")) != 1 {
 			return x, bad
@@ -206,6 +220,10 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 	}
 	allowed := ""
 	switch ep.kind {
+	case "tags":
+		allowed = "slug label_fa"
+	case "contact_tags":
+		allowed = "tag_ids"
 	case attributes:
 		allowed = "display_label_fa data_type enum_options is_active is_filterable"
 		if ep.method == "POST" {
@@ -236,6 +254,9 @@ func parseRequest(r *http.Request, ep endpoint, actor string) (request, error) {
 				return x, invalid
 			}
 		}
+	}
+	if ep.kind == "tags" || ep.kind == "contact_tags" {
+		return x, nil
 	}
 	return x, normalize(x.body)
 }

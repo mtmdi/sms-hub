@@ -14,6 +14,7 @@ import (
 type Querier interface {
 	ActivateShortLinksForCampaignRevision(ctx context.Context, arg ActivateShortLinksForCampaignRevisionParams) error
 	ActiveEdgeDomains(ctx context.Context) ([]VEdgeActiveDomain, error)
+	AdminDispatchHistory(ctx context.Context, arg AdminDispatchHistoryParams) ([]json.RawMessage, error)
 	AdvanceCampaignAttemptPollSchedule(ctx context.Context, arg AdvanceCampaignAttemptPollScheduleParams) error
 	AggregateCostReport(ctx context.Context, arg AggregateCostReportParams) (AggregateCostReportRow, error)
 	ApproveAndLaunchCampaign(ctx context.Context, arg ApproveAndLaunchCampaignParams) (Campaign, error)
@@ -31,6 +32,7 @@ type Querier interface {
 	CRMAttributeUsed(ctx context.Context, keyName string) (pgtype.Bool, error)
 	CRMAttributes(ctx context.Context, arg CRMAttributesParams) ([]json.RawMessage, error)
 	CRMAudit(ctx context.Context, arg CRMAuditParams) error
+	CRMClearTags(ctx context.Context, contactID string) error
 	CRMConsent(ctx context.Context, arg CRMConsentParams) (int64, error)
 	CRMContact(ctx context.Context, contactID string) (json.RawMessage, error)
 	CRMContactByPhone(ctx context.Context, phone string) (string, error)
@@ -40,10 +42,13 @@ type Querier interface {
 	CRMCreateSegment(ctx context.Context, arg CRMCreateSegmentParams) (json.RawMessage, error)
 	CRMDetach(ctx context.Context, arg CRMDetachParams) error
 	CRMGeoValid(ctx context.Context, arg CRMGeoValidParams) (bool, error)
+	CRMListTags(ctx context.Context, arg CRMListTagsParams) ([]json.RawMessage, error)
 	CRMLockContact(ctx context.Context, contactID string) (json.RawMessage, error)
 	CRMLockSegment(ctx context.Context, segmentID string) (json.RawMessage, error)
+	CRMLockTagID(ctx context.Context, tagID string) (string, error)
 	CRMMarker(ctx context.Context, operationKey []byte) (json.RawMessage, error)
 	CRMReceipt(ctx context.Context, arg CRMReceiptParams) (json.RawMessage, error)
+	CRMRefreshContactVersion(ctx context.Context, contactID string) (int64, error)
 	CRMRegistry(ctx context.Context) ([]CustomAttributeDefinition, error)
 	CRMReserve(ctx context.Context, lockKey int64) (bool, error)
 	CRMSegment(ctx context.Context, segmentID string) (json.RawMessage, error)

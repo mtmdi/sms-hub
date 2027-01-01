@@ -65,6 +65,7 @@ func (r *PostgresRepository) CreateClientApp(ctx context.Context, app ClientApp)
 		ApiKeyHash:             app.APIKeyHash,
 		ApiKeyHashKeyID:        pgtype.Text{String: app.APIKeyHashKeyID, Valid: app.APIKeyHashKeyID != ""},
 		Scopes:                 app.Scopes,
+		BusinessID:             businessUUID(app.BusinessID),
 		RpsLimit:               int32(app.RPSLimit),
 		PhoneCooldownSeconds:   toPgInt4(app.PhoneCooldownSeconds),
 		PhoneHourlyCap:         toPgInt4(app.PhoneHourlyCap),
@@ -77,7 +78,7 @@ func (r *PostgresRepository) CreateClientApp(ctx context.Context, app ClientApp)
 	if err != nil {
 		return ClientApp{}, err
 	}
-	return clientAppFromSQL(row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
+	return clientAppFromSQL(row.BusinessID, row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func (r *PostgresRepository) GetClientAppByID(ctx context.Context, clientAppID string) (ClientApp, error) {
@@ -88,7 +89,7 @@ func (r *PostgresRepository) GetClientAppByID(ctx context.Context, clientAppID s
 	if err != nil {
 		return ClientApp{}, err
 	}
-	return clientAppFromSQL(row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
+	return clientAppFromSQL(row.BusinessID, row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func (r *PostgresRepository) GetClientAppByAPIKeyHash(ctx context.Context, digest []byte, keyID string) (ClientApp, error) {
@@ -102,10 +103,10 @@ func (r *PostgresRepository) GetClientAppByAPIKeyHash(ctx context.Context, diges
 	if err != nil {
 		return ClientApp{}, err
 	}
-	return clientAppFromSQL(row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
+	return clientAppFromSQL(row.BusinessID, row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
 }
 
-func (r *PostgresRepository) ListClientApps(ctx context.Context, activeFilter *bool, limit int) ([]ClientApp, error) {
+func (r *PostgresRepository) ListClientApps(ctx context.Context, activeFilter *bool, business *string, limit int) ([]ClientApp, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -114,6 +115,7 @@ func (r *PostgresRepository) ListClientApps(ctx context.Context, activeFilter *b
 		active = pgtype.Bool{Bool: *activeFilter, Valid: true}
 	}
 	rows, err := r.q.ListOTPClientApps(ctx, sqlcgen.ListOTPClientAppsParams{
+		BusinessID: businessUUID(business),
 		IsActive:   active,
 		LimitCount: int32(limit),
 	})
@@ -122,7 +124,7 @@ func (r *PostgresRepository) ListClientApps(ctx context.Context, activeFilter *b
 	}
 	out := make([]ClientApp, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, clientAppFromSQL(row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt))
+		out = append(out, clientAppFromSQL(row.BusinessID, row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt))
 	}
 	return out, nil
 }
@@ -147,6 +149,7 @@ func (r *PostgresRepository) UpdateClientAppWithETag(ctx context.Context, client
 
 	row, err := r.q.UpdateOTPClientAppWithETag(ctx, sqlcgen.UpdateOTPClientAppWithETagParams{
 		Scopes:                 patch.Scopes,
+		BusinessID:             businessUUID(patch.BusinessID),
 		RpsLimit:               rps,
 		PhoneCooldownSeconds:   toPgInt4(patch.PhoneCooldownSeconds),
 		PhoneHourlyCap:         toPgInt4(patch.PhoneHourlyCap),
@@ -165,7 +168,7 @@ func (r *PostgresRepository) UpdateClientAppWithETag(ctx context.Context, client
 	if err != nil {
 		return ClientApp{}, err
 	}
-	return clientAppFromSQL(row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
+	return clientAppFromSQL(row.BusinessID, row.ClientAppID, row.AppKey, row.Scopes, row.RpsLimit, row.PhoneCooldownSeconds, row.PhoneHourlyCap, row.PhoneDailyCap, row.AmbiguousTimeoutPolicy, row.IsActive, row.CreatedAt, row.UpdatedAt), nil
 }
 
 func (r *PostgresRepository) CreateTemplate(ctx context.Context, tpl Template) (Template, error) {
@@ -538,7 +541,7 @@ func toPgInt4(v *int) pgtype.Int4 {
 	return pgtype.Int4{Int32: int32(*v), Valid: true}
 }
 
-func clientAppFromSQL(
+func clientAppFromSQL(biz pgtype.UUID,
 	id, key string, scopes []string, rps int32,
 	cd, hr, day pgtype.Int4, pol sqlcgen.OtpTimeoutPolicy, active bool,
 	createdAt, updatedAt time.Time,
@@ -552,6 +555,10 @@ func clientAppFromSQL(
 		IsActive:               active,
 		CreatedAt:              createdAt,
 		UpdatedAt:              updatedAt,
+	}
+	if biz.Valid {
+		id := fmt.Sprintf("%x-%x-%x-%x-%x", biz.Bytes[:4], biz.Bytes[4:6], biz.Bytes[6:8], biz.Bytes[8:10], biz.Bytes[10:])
+		app.BusinessID = &id
 	}
 	if cd.Valid {
 		v := int(cd.Int32)
@@ -639,4 +646,12 @@ func (r *PostgresRepository) ClaimDispatch(ctx context.Context, id string) (bool
 	tag, err := r.pool.Exec(ctx, `UPDATE public.otp_dispatches SET status='DISPATCHING',
  row_version=row_version+1, updated_at=now() WHERE dispatch_id=$1::uuid AND status='QUEUED'`, id)
 	return tag.RowsAffected() == 1, err
+}
+
+func businessUUID(v *string) pgtype.UUID {
+	var u pgtype.UUID
+	if v != nil {
+		_ = u.Scan(*v)
+	}
+	return u
 }

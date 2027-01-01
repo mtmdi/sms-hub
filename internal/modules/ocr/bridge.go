@@ -192,8 +192,11 @@ func missingResult(ctx context.Context, tx pgx.Tx, id, image string, elapsed, ti
 }
 
 func (s Service) purge(ctx context.Context, tx pgx.Tx) error {
+	return s.purgeBatch(ctx, tx, "")
+}
+func (s Service) purgeBatch(ctx context.Context, tx pgx.Tx, batch string) error {
 	var key, id, image string
-	e := tx.QueryRow(ctx, `SELECT object_key,import_batch_id,source_image_id FROM import_source_images WHERE purge_after_at<=now() AND purged_at IS NULL ORDER BY purge_after_at LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&key, &id, &image)
+	e := tx.QueryRow(ctx, `SELECT object_key,import_batch_id,source_image_id FROM import_source_images WHERE purge_after_at<=now() AND ($1::text='' OR import_batch_id=nullif($1::text,'')::uuid) AND purged_at IS NULL ORDER BY purge_after_at LIMIT 1 FOR UPDATE SKIP LOCKED`, batch).Scan(&key, &id, &image)
 	if e != nil {
 		return e
 	}

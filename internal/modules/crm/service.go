@@ -31,7 +31,7 @@ type request struct {
 }
 
 func identity(m object) string {
-	for _, k := range []string{"contact_id", "attribute_key", "segment_id"} {
+	for _, k := range []string{"tag_id", "contact_id", "attribute_key", "segment_id"} {
 		if s := str(m[k]); s != "" {
 			return s
 		}
@@ -111,6 +111,9 @@ func (s *Service) execute(ctx context.Context, r request) (raw, error) {
 }
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, r request) (raw, error) {
 	q := db.New(tx)
+	if r.kind == "tags" || r.kind == "contact_tags" {
+		return s.tags(ctx, q, r)
+	}
 	if r.method == "GET" {
 		if r.id != "" {
 			return current(ctx, q, r.kind, r.id, false)
@@ -283,6 +286,19 @@ func (s *Service) list(ctx context.Context, q *db.Queries, r request, tag, searc
 				return nil, bad
 			}
 			limit = n
+		case "q":
+			if r.kind != contacts || len([]rune(value)) > 100 {
+				return nil, bad
+			}
+			search = normalizedQuery(value)
+			if search == "" {
+				return nil, bad
+			}
+		case "tag_id":
+			if r.kind != contacts || !validID(value, '7') {
+				return nil, bad
+			}
+			tag = value
 		case "cursor":
 		case "is_active", "opt_out_marketing":
 			if !(r.kind == attributes && k == "is_active" || r.kind == contacts && k == "opt_out_marketing") || value != "true" && value != "false" {

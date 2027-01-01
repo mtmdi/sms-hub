@@ -450,7 +450,15 @@ func RegisterRoutes(router chi.Router, svc *Service, bearer func(http.Handler) h
 				writeCampaignProblem(w, req, newFault("ERR-SMS-004", "invalid RFC3339 to query parameter"))
 				return
 			}
-			var trafficType, campaignID, clientAppID, providerID *string
+			var trafficType, campaignID, clientAppID, providerID, businessID *string
+			if q.Has("business_id") {
+				v := q.Get("business_id")
+				if !httpx.IsUUID(v) || len(q["business_id"]) != 1 {
+					writeCampaignProblem(w, req, newFault("ERR-SMS-004", "invalid business_id"))
+					return
+				}
+				businessID = &v
+			}
 			if v := strings.TrimSpace(q.Get("traffic_type")); v != "" {
 				if v != "OTP" && v != "CAMPAIGN" {
 					writeCampaignProblem(w, req, newFault("ERR-SMS-004", "traffic_type must be OTP or CAMPAIGN"))
@@ -479,7 +487,7 @@ func RegisterRoutes(router chi.Router, svc *Service, bearer func(http.Handler) h
 				}
 				providerID = &v
 			}
-			report, err := svc.GetCostReport(req.Context(), actor, from, to, trafficType, campaignID, clientAppID, providerID)
+			report, err := svc.GetCostReport(req.Context(), actor, from, to, trafficType, campaignID, clientAppID, providerID, businessID)
 			if err != nil {
 				writeCampaignProblem(w, req, err)
 				return

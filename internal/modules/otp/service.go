@@ -127,6 +127,7 @@ func NewService(cfg ServiceConfig, repo Repository, store cache.OTPStateStore, q
 
 // CreateClientAppRequest matches OpenAPI CreateOtpClientAppRequest.
 type CreateClientAppRequest struct {
+	BusinessID             *string  `json:"business_id"`
 	AppKey                 string   `json:"app_key"`
 	Scopes                 []string `json:"scopes"`
 	RPSLimit               int      `json:"rps_limit"`
@@ -139,6 +140,7 @@ type CreateClientAppRequest struct {
 
 // UpdateClientAppRequest matches OpenAPI UpdateOtpClientAppRequest.
 type UpdateClientAppRequest struct {
+	BusinessID             *string  `json:"business_id"`
 	Scopes                 []string `json:"scopes,omitempty"`
 	RPSLimit               *int     `json:"rps_limit,omitempty"`
 	PhoneCooldownSeconds   *int     `json:"phone_cooldown_seconds,omitempty"`
@@ -151,6 +153,9 @@ type UpdateClientAppRequest struct {
 
 // CreateClientApp registers an OTP client application and issues a one-time API key.
 func (s *Service) CreateClientApp(ctx context.Context, req CreateClientAppRequest) (ClientApp, string, error) {
+	if req.BusinessID != nil && !businessUUID(req.BusinessID).Valid {
+		return ClientApp{}, "", ErrClientAppKeyConflict
+	}
 	if !slugPattern.MatchString(req.AppKey) || req.RPSLimit <= 0 {
 		return ClientApp{}, "", ErrTemplateParamInvalid
 	}
@@ -173,7 +178,7 @@ func (s *Service) CreateClientApp(ctx context.Context, req CreateClientAppReques
 	digest := auth.HashAPIKey(rawKey, s.cfg.AuthPepper)
 	now := s.cfg.NowFn().UTC()
 
-	app := ClientApp{
+	app := ClientApp{BusinessID: req.BusinessID,
 		ClientAppID:            newUUIDv7String(),
 		AppKey:                 req.AppKey,
 		APIKeyHash:             digest,
@@ -201,13 +206,17 @@ func (s *Service) GetClientApp(ctx context.Context, clientAppID string) (ClientA
 }
 
 // ListClientApps lists registered OTP client apps.
-func (s *Service) ListClientApps(ctx context.Context, activeFilter *bool, limit int) ([]ClientApp, error) {
-	return s.repo.ListClientApps(ctx, activeFilter, limit)
+func (s *Service) ListClientApps(ctx context.Context, activeFilter *bool, business *string, limit int) ([]ClientApp, error) {
+	return s.repo.ListClientApps(ctx, activeFilter, business, limit)
 }
 
 // UpdateClientApp applies ETag-guarded PATCH updates and atomic 0s-overlap API key rotation.
 func (s *Service) UpdateClientApp(ctx context.Context, clientAppID string, expectedUpdatedAt time.Time, req UpdateClientAppRequest) (ClientApp, string, error) {
+	if req.BusinessID != nil && !businessUUID(req.BusinessID).Valid {
+		return ClientApp{}, "", ErrClientAppKeyConflict
+	}
 	patch := ClientAppPatch{
+		BusinessID:             req.BusinessID,
 		Scopes:                 req.Scopes,
 		RPSLimit:               req.RPSLimit,
 		PhoneCooldownSeconds:   req.PhoneCooldownSeconds,

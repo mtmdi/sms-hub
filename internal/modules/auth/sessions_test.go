@@ -29,12 +29,17 @@ func TestLoginAndRefresh(t *testing.T) {
 	r := chi.NewRouter()
 	active := true
 	secret := []byte("test")
-	RegisterSessions(r, secret, "https://app.test/", mockOIDC{}, func(_ context.Context, id Identity) (AdminClaims, error) {
-		if !active {
-			return AdminClaims{}, ErrInvalidToken
-		}
-		return AdminClaims{Subject: id.Subject, UserID: "user", Roles: []string{RolePlatformAdmin}}, nil
-	})
+	store := NewMemoryRefreshStore()
+	mount := func() {
+		r = chi.NewRouter()
+		RegisterSessions(r, secret, "https://app.test/", mockOIDC{}, func(_ context.Context, id Identity) (AdminClaims, error) {
+			if !active {
+				return AdminClaims{}, ErrInvalidToken
+			}
+			return AdminClaims{Subject: id.Subject, UserID: "user", Roles: []string{RolePlatformAdmin}}, nil
+		}, store)
+	}
+	mount()
 	i := 0
 	call := func(code string, cookies []*http.Cookie, csrf bool, want int) ([]*http.Cookie, string) {
 		t.Helper()
@@ -86,6 +91,7 @@ func TestLoginAndRefresh(t *testing.T) {
 		t.Fatal("login replay")
 	}
 	call("", cookies, false, 401)
+	mount()
 	next, fresh := call("", cookies, true, 200)
 	i--
 	if _, replayed := call("", cookies, true, 200); replayed != fresh {
@@ -123,5 +129,43 @@ func TestPinnedOIDC(t *testing.T) {
 	o.ClientID = "other"
 	if _, e := o.verify(token); e == nil {
 		t.Fatal("wrong audience accepted")
+	}
+}
+
+func TestRotationRaceAndLogout(t *testing.T) {
+	store := NewMemoryRefreshStore()
+	ctx := context.Background()
+	s := session{Expires: time.Now().Add(time.Hour)}
+	rec := receipt{Expires: s.Expires}
+	if err := store.Rotate(ctx, "", "old", s, "login", rec); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan string, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			k := randomValue()
+			if store.Rotate(ctx, "old", k, s, "key"+k, rec) != nil {
+				k = ""
+			}
+			results <- k
+		}()
+	}
+	var winner string
+	for i := 0; i < 8; i++ {
+		if k := <-results; k != "" {
+			if winner != "" {
+				t.Fatal("double rotation")
+			}
+			winner = k
+		}
+	}
+	if winner == "" {
+		t.Fatal("no winner")
+	}
+	if err := store.Revoke(ctx, winner); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := store.Read(ctx, winner); ok {
+		t.Fatal("logout failed")
 	}
 }

@@ -152,7 +152,7 @@ func TestDisposableOCR(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer pool.Close()
-	for _, policy := range []string{"FILL_EMPTY_ONLY", "SKIP_EXISTING", "OVERWRITE_WITH_NEW"} {
+	for _, policy := range []string{"CANCEL", "FILL_EMPTY_ONLY", "SKIP_EXISTING", "OVERWRITE_WITH_NEW"} {
 		t.Run(policy, func(t *testing.T) {
 			tx, e := pool.Begin(ctx)
 			if e != nil {
@@ -170,6 +170,32 @@ func TestDisposableOCR(t *testing.T) {
 			exec("INSERT INTO ocr_table_templates(template_id,template_key,template_version,name_fa,layout,field_mapping,created_by) VALUES($1,'demo',1,'demo','{}','{}',$2)", template, actor)
 			exec("INSERT INTO import_batches(import_batch_id,template_id,status,source_image_count,uploaded_by) VALUES($1,$2,'EXTRACTING',1,$3)", id, template, actor)
 			exec("INSERT INTO import_source_images(source_image_id,import_batch_id,sha256,content_type,size_bytes) VALUES($1,$2,$3,'image/png',30)", img, id, hash(img))
+			if policy == "CANCEL" {
+				exec("UPDATE import_source_images SET object_key=$1 WHERE source_image_id=$2", "test/"+img, img)
+				api := api{}
+				q := request{ctx: ctx, tx: tx, actor: actor, batch: id, op: 10}
+				if page, err := api.execute(q); err != nil || !bytes.Contains(encode(page.body), []byte(id)) {
+					t.Fatal("batch list", err)
+				}
+				reply, err := batchReply(q, 200)
+				if err != nil {
+					t.Fatal(err)
+				}
+				q.op = 11
+				q.match = reply.tag
+				if out, err := api.execute(q); err != nil || !bytes.Contains(encode(out.body), []byte("CANCELLED")) {
+					t.Fatal("cancel", err)
+				}
+				store := &testPurge{}
+				if err := (Service{Store: store}).purgeBatch(ctx, tx, id); err != nil || store.calls != 1 {
+					t.Fatal("purge", err)
+				}
+				var purged bool
+				if err := tx.QueryRow(ctx, "SELECT purged_at IS NOT NULL FROM import_batches WHERE import_batch_id=$1", id).Scan(&purged); err != nil || !purged {
+					t.Fatal("purge timestamp", err)
+				}
+				return
+			}
 			phone := "+989" + "000001234"
 			exec("INSERT INTO contacts(contact_id,phone_e164,first_name,source_type,opt_out_marketing,opt_out_at) VALUES($1,$2,'old','MANUAL',true,now())", ports.NewEventID(), phone)
 			r := result{Batch: id, Image: img, Rows: []object{{"raw_phone": phone, "raw_first_name": "new", "field_confidence": object{"phone_e164": 0.9}, "source_regions": object{}}, {"raw_phone": "021", "field_confidence": object{}, "source_regions": object{}}}}
@@ -215,6 +241,10 @@ func TestDisposableOCR(t *testing.T) {
 			}
 			if e = finalize(ctx, tx, id); e != nil {
 				t.Fatal(e)
+			}
+			q.op = 11
+			if _, err := a.execute(q); !errors.Is(err, conflict) {
+				t.Fatal("cancel after commit", err)
 			}
 			var opt bool
 			var name, source, state string
@@ -276,3 +306,10 @@ func TestExtractTimeout(t *testing.T) {
 		}
 	}
 }
+
+type testPurge struct {
+	Store
+	calls int
+}
+
+func (s *testPurge) Purge(context.Context, string) error { s.calls++; return nil }

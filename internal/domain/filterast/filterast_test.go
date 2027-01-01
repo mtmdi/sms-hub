@@ -176,14 +176,12 @@ func TestFilterASTSafetyEdgeCasesAndDeactivatedWarning(t *testing.T) {
 		t.Fatalf("expected DEACTIVATED_CUSTOM_ATTRIBUTE warning, got %+v", res.Warnings)
 	}
 
-	// 2. Wire mode blocks has_tag internal predicate cleanly.
-	if _, err := CompileJSON(
-		[]byte(`{"predicate":"has_tag","slug":"vip"}`),
-		reg, now, CompileOptions{StrictWireOnly: true},
-	); !errors.Is(err, ErrDisallowedInWireMode) {
-		t.Fatalf("expected ErrDisallowedInWireMode, got %v", err)
+	for _, input := range []string{`{"predicate":"has_tag","slug":"vip"}`, `{"predicate":"has_tag","tag_id":"01940000-0000-7000-8000-000000000001"}`} {
+		result, e := CompileJSON([]byte(input), reg, now, CompileOptions{StrictWireOnly: true})
+		if e != nil || len(result.Args) != 1 || !strings.Contains(result.WhereSQL, "$1") || strings.Contains(result.WhereSQL, "vip") {
+			t.Fatal("tag binding", e)
+		}
 	}
-
 	// 3. SQL injection string in free-form STRING custom attribute stays strictly in Args (zero SQL interpolation).
 	sqli := `'; DROP TABLE contacts; --`
 	sqliRes, err := Compile(
@@ -370,6 +368,7 @@ func TestCompileDirectNodesAndAllBranches(t *testing.T) {
 }
 
 func FuzzCompileFilterAST(f *testing.F) {
+	f.Add(`{"predicate":"has_tag","slug":"vip"}`)
 	f.Add(`{"field":"gender","operator":"EQ","value":"FEMALE"}`)
 	f.Add(`{"op":"AND","children":[{"field":"computed_age","operator":"BETWEEN","value":[20,40]}]}`)
 	f.Add(`{"predicate":"clicked_campaign","campaign_id":"01941234-5678-7abc-8def-0123456789ab"}`)

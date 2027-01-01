@@ -21,21 +21,21 @@ const (
 )
 
 var (
-	ErrInvalidJSON               = errors.New("invalid filter AST JSON")
-	ErrDuplicateJSONKey          = errors.New("duplicate JSON key in filter AST")
-	ErrInvalidNodeShape          = errors.New("invalid filter AST node shape")
-	ErrUnknownField              = errors.New("unknown or disallowed core filter field")
-	ErrInvalidCustomKey          = errors.New("invalid custom attribute key format")
-	ErrUnknownCustomAttribute    = errors.New("unknown custom attribute key")
-	ErrAttributeNotFilterable    = errors.New("custom attribute is not filterable")
-	ErrInactiveCustomAttribute   = errors.New("custom attribute is deactivated")
-	ErrInvalidOperatorForType    = errors.New("operator is incompatible with field data type")
-	ErrInvalidValue              = errors.New("invalid literal value for field or operator")
-	ErrInvalidBetweenRange       = errors.New("invalid between bounds: min must be <= max")
-	ErrEmptyLogicalGroup         = errors.New("logical group must have at least one child")
-	ErrMaxDepthExceeded          = errors.New("filter AST exceeded maximum nesting depth")
-	ErrMaxPredicatesExceeded     = errors.New("filter AST exceeded maximum predicate count")
-	ErrDisallowedInWireMode      = errors.New("internal predicate is disallowed in public wire AST mode")
+	ErrInvalidJSON             = errors.New("invalid filter AST JSON")
+	ErrDuplicateJSONKey        = errors.New("duplicate JSON key in filter AST")
+	ErrInvalidNodeShape        = errors.New("invalid filter AST node shape")
+	ErrUnknownField            = errors.New("unknown or disallowed core filter field")
+	ErrInvalidCustomKey        = errors.New("invalid custom attribute key format")
+	ErrUnknownCustomAttribute  = errors.New("unknown custom attribute key")
+	ErrAttributeNotFilterable  = errors.New("custom attribute is not filterable")
+	ErrInactiveCustomAttribute = errors.New("custom attribute is deactivated")
+	ErrInvalidOperatorForType  = errors.New("operator is incompatible with field data type")
+	ErrInvalidValue            = errors.New("invalid literal value for field or operator")
+	ErrInvalidBetweenRange     = errors.New("invalid between bounds: min must be <= max")
+	ErrEmptyLogicalGroup       = errors.New("logical group must have at least one child")
+	ErrMaxDepthExceeded        = errors.New("filter AST exceeded maximum nesting depth")
+	ErrMaxPredicatesExceeded   = errors.New("filter AST exceeded maximum predicate count")
+	ErrDisallowedInWireMode    = errors.New("internal predicate is disallowed in public wire AST mode")
 )
 
 var (
@@ -92,11 +92,11 @@ type Warning struct {
 
 // CompileOptions configures structural limits and validation modes.
 type CompileOptions struct {
-	MaxDepth                     int
-	MaxPredicates                int
-	MaxINItems                   int
-	MaxGroupChildren             int
-	StrictWireOnly               bool
+	MaxDepth                       int
+	MaxPredicates                  int
+	MaxINItems                     int
+	MaxGroupChildren               int
+	StrictWireOnly                 bool
 	AllowDeactivatedOnSavedSegment bool
 }
 
@@ -278,10 +278,17 @@ func mapToNode(obj map[string]any) (Node, error) {
 	}
 	switch pred {
 	case "has_tag":
-		if err := requireAllowedKeys(obj, "predicate", "slug"); err != nil {
+		if err := requireAllowedKeys(obj, "predicate", "slug", "tag_id"); err != nil {
 			return Node{}, err
 		}
 		slug, ok := obj["slug"].(string)
+		if id, exists := obj["tag_id"]; exists {
+			value, valid := id.(string)
+			if _, both := obj["slug"]; both || !valid || !uuidPattern.MatchString(value) {
+				return Node{}, ErrInvalidNodeShape
+			}
+			return Node{Predicate: pred, Slug: value}, nil
+		}
 		if !ok {
 			return Node{}, ErrInvalidNodeShape
 		}

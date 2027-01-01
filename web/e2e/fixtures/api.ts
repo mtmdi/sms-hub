@@ -160,6 +160,7 @@ export function fixtures() {
     staged = structuredClone(row),
     current = { ...batch };
   let lines = [{ sender_line_id: uid(20), is_default: true }];
+  let labels = [{ tag_id: uid(70), slug: "vip", label_fa: "وفادار" }];
   async function serve(route: Route) {
     const req = route.request(),
       url = new URL(req.url()),
@@ -192,6 +193,8 @@ export function fixtures() {
     const items = (items: unknown[]) => send({ items, meta });
     const bizPath = "/businesses/" + uid(1),
       ocr = "/ocr/batches/" + uid(9);
+    if (path === "/auth/logout" && method === "POST")
+      return route.fulfill({ status: 204 });
     if (path === "/auth/login" && body.code === "expired")
       return problem(401, "ERR-AUTH-003");
     if (path === "/auth/login" && method === "POST")
@@ -224,7 +227,9 @@ export function fixtures() {
         case "/geo/provinces":
           return send({ data: [{ province_id: 28, name_fa: "تهران" }] });
         case "/geo/cities":
-          return send({ data: [{ province_id: 28, city_id: 2801, name_fa: "تهران" }] });
+          return send({
+            data: [{ province_id: 28, city_id: 2801, name_fa: "تهران" }],
+          });
         case "/businesses":
           return items(brands);
         case "/businesses/" + uid(50):
@@ -235,8 +240,38 @@ export function fixtures() {
           return items(domains);
         case "/providers":
           return list(providers);
-        case "/contacts":
-          return list(contacts);
+        case "/tags":
+          return list(labels);
+        case "/ocr/batches":
+          return list([current]);
+        case "/otp/dispatches":
+          return list([
+            {
+              created_at: at,
+              dispatch_id: uid(48),
+              masked_phone: "+989***0000",
+              status: "FAILED",
+              provider_id: uid(77),
+              part_count: 2,
+              estimated_cost_irr: 1400,
+              actual_cost_irr: 1300,
+              failover_triggered: true,
+            },
+          ]);
+        case "/contacts": {
+          const text = url.searchParams.get("q") ?? "",
+            tag = url.searchParams.get("tag_id");
+          return list(
+            contacts.filter(
+              (c) =>
+                (!tag ||
+                  ((c as { tag_ids?: string[] }).tag_ids ?? []).includes(
+                    tag,
+                  )) &&
+                JSON.stringify(c).includes(text),
+            ),
+          );
+        }
         case "/custom-attributes":
           return list(attrs);
         case "/segments":
@@ -264,6 +299,11 @@ export function fixtures() {
             from: url.searchParams.get("from"),
             to: url.searchParams.get("to"),
             traffic_type: url.searchParams.get("traffic_type"),
+            gsm7_parts: 1,
+            ucs2_parts: 2,
+            gsm7_cost_irr: 100,
+            ucs2_cost_irr: 200,
+            daily: [{ day: "2026-12-01", parts: 10, cost_irr: 320 }],
             ledger_entry_count: factor * 2,
             total_parts: factor * 100,
             estimated_cost_irr: factor * 10000,
@@ -337,6 +377,20 @@ export function fixtures() {
       case "PUT " + bizPath + "/sender-lines":
         lines = body.sender_lines;
         return send({ sender_lines: lines });
+      case "POST /tags": {
+        const t = { tag_id: uid(71), ...body };
+        labels = labels.filter((x) => x.slug !== body.slug).concat(t);
+        return send(t, 201);
+      }
+      case "DELETE /tags/" + uid(71):
+        labels = labels.filter((x) => x.tag_id !== uid(71));
+        return send({ tag_id: uid(71) });
+      case "PUT /contacts/" + uid(5) + "/tags":
+        Object.assign(contacts[0], body);
+        return send(contacts[0]);
+      case "POST " + ocr + "/cancel":
+        Object.assign(current, { status: "CANCELLED", purged_at: at });
+        return send(current, 202, 4);
       case "POST /contacts":
         contacts.push({ ...person, ...body, contact_id: uid(52) });
         return send(contacts[1], 201);

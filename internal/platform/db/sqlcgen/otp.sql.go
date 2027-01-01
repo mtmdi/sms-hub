@@ -13,9 +13,66 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adminDispatchHistory = `-- name: AdminDispatchHistory :many
+SELECT jsonb_build_object('dispatch_id',d.dispatch_id,'client_app_id',d.client_app_id,
+'business_id',a.business_id,'created_at',d.created_at,'status',d.status,
+'masked_phone','+989***'||right(d.phone_e164,4),'provider_id',coalesce(d.final_provider_id,d.primary_provider_id),
+'failover_triggered',d.failover_triggered,'part_count',cost.parts,
+'estimated_cost_irr',cost.estimate,'actual_cost_irr',cost.actual)::jsonb AS body
+FROM public.otp_dispatches d JOIN public.otp_client_apps a USING(client_app_id)
+JOIN LATERAL (
+ SELECT coalesce(sum(l.part_count) FILTER(WHERE l.entry_type='ESTIMATE'),0) parts,
+ coalesce(sum(l.estimated_cost_irr) FILTER(WHERE l.entry_type='ESTIMATE'),0) estimate,
+ CASE WHEN count(l.final_billed_cost_irr)>0 THEN sum(CASE WHEN l.entry_type='ESTIMATE' THEN l.estimated_cost_irr WHEN l.entry_type='REFUND' THEN -abs(l.billed_delta_irr) ELSE l.billed_delta_irr END) END actual
+ FROM public.sms_cost_ledger l WHERE l.reference_dispatch_id=d.dispatch_id AND l.client_app_id=d.client_app_id
+) cost ON true
+WHERE (d.created_at,d.dispatch_id)<($1::timestamptz,$2::uuid)
+AND ($3::uuid IS NULL OR d.client_app_id=$3)
+AND ($4::uuid IS NULL OR a.business_id=$4)
+AND ($5::text='' OR d.status::text=$5::text)
+ORDER BY d.created_at DESC,d.dispatch_id DESC LIMIT $6::int
+`
+
+type AdminDispatchHistoryParams struct {
+	BeforeAt time.Time   `json:"before_at"`
+	BeforeID string      `json:"before_id"`
+	App      pgtype.UUID `json:"app"`
+	Business pgtype.UUID `json:"business"`
+	State    string      `json:"state"`
+	PageSize int32       `json:"page_size"`
+}
+
+func (q *Queries) AdminDispatchHistory(ctx context.Context, arg AdminDispatchHistoryParams) ([]json.RawMessage, error) {
+	rows, err := q.db.Query(ctx, adminDispatchHistory,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.App,
+		arg.Business,
+		arg.State,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []json.RawMessage{}
+	for rows.Next() {
+		var body json.RawMessage
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		items = append(items, body)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createOTPClientApp = `-- name: CreateOTPClientApp :one
 
 INSERT INTO public.otp_client_apps (
+    business_id,
     client_app_id,
     app_key,
     api_key_hash,
@@ -30,7 +87,7 @@ INSERT INTO public.otp_client_apps (
     created_at,
     updated_at
 ) VALUES (
-    $1,
+    $1::uuid,
     $2,
     $3,
     $4,
@@ -42,9 +99,11 @@ INSERT INTO public.otp_client_apps (
     $10,
     $11,
     $12,
-    $13
+    $13,
+    $14
 )
 RETURNING
+    business_id,
     client_app_id,
     app_key,
     scopes,
@@ -59,6 +118,7 @@ RETURNING
 `
 
 type CreateOTPClientAppParams struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	ApiKeyHash             []byte           `json:"api_key_hash"`
@@ -75,6 +135,7 @@ type CreateOTPClientAppParams struct {
 }
 
 type CreateOTPClientAppRow struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	Scopes                 []string         `json:"scopes"`
@@ -92,6 +153,7 @@ type CreateOTPClientAppRow struct {
 // Plaintext OTP codes and rendered OTP bodies are NEVER persisted (SPEC-04C, BR-OTP-010).
 func (q *Queries) CreateOTPClientApp(ctx context.Context, arg CreateOTPClientAppParams) (CreateOTPClientAppRow, error) {
 	row := q.db.QueryRow(ctx, createOTPClientApp,
+		arg.BusinessID,
 		arg.ClientAppID,
 		arg.AppKey,
 		arg.ApiKeyHash,
@@ -108,6 +170,7 @@ func (q *Queries) CreateOTPClientApp(ctx context.Context, arg CreateOTPClientApp
 	)
 	var i CreateOTPClientAppRow
 	err := row.Scan(
+		&i.BusinessID,
 		&i.ClientAppID,
 		&i.AppKey,
 		&i.Scopes,
@@ -259,6 +322,7 @@ func (q *Queries) GetActiveOTPTemplateByKeyAndProvider(ctx context.Context, arg 
 
 const getOTPClientAppByAPIKeyHash = `-- name: GetOTPClientAppByAPIKeyHash :one
 SELECT
+    business_id,
     client_app_id,
     app_key,
     scopes,
@@ -283,6 +347,7 @@ type GetOTPClientAppByAPIKeyHashParams struct {
 }
 
 type GetOTPClientAppByAPIKeyHashRow struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	Scopes                 []string         `json:"scopes"`
@@ -300,6 +365,7 @@ func (q *Queries) GetOTPClientAppByAPIKeyHash(ctx context.Context, arg GetOTPCli
 	row := q.db.QueryRow(ctx, getOTPClientAppByAPIKeyHash, arg.ApiKeyHash, arg.ApiKeyHashKeyID)
 	var i GetOTPClientAppByAPIKeyHashRow
 	err := row.Scan(
+		&i.BusinessID,
 		&i.ClientAppID,
 		&i.AppKey,
 		&i.Scopes,
@@ -317,6 +383,7 @@ func (q *Queries) GetOTPClientAppByAPIKeyHash(ctx context.Context, arg GetOTPCli
 
 const getOTPClientAppByID = `-- name: GetOTPClientAppByID :one
 SELECT
+    business_id,
     client_app_id,
     app_key,
     scopes,
@@ -334,6 +401,7 @@ LIMIT 1
 `
 
 type GetOTPClientAppByIDRow struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	Scopes                 []string         `json:"scopes"`
@@ -351,6 +419,7 @@ func (q *Queries) GetOTPClientAppByID(ctx context.Context, clientAppID string) (
 	row := q.db.QueryRow(ctx, getOTPClientAppByID, clientAppID)
 	var i GetOTPClientAppByIDRow
 	err := row.Scan(
+		&i.BusinessID,
 		&i.ClientAppID,
 		&i.AppKey,
 		&i.Scopes,
@@ -893,6 +962,7 @@ func (q *Queries) InsertSMSDispatchAttempt(ctx context.Context, arg InsertSMSDis
 
 const listOTPClientApps = `-- name: ListOTPClientApps :many
 SELECT
+    business_id,
     client_app_id,
     app_key,
     scopes,
@@ -906,16 +976,19 @@ SELECT
     updated_at
 FROM public.otp_client_apps
 WHERE ($1::boolean IS NULL OR is_active = $1)
+  AND ($2::uuid IS NULL OR business_id = $2)
 ORDER BY created_at DESC, client_app_id DESC
-LIMIT $2
+LIMIT $3
 `
 
 type ListOTPClientAppsParams struct {
 	IsActive   pgtype.Bool `json:"is_active"`
+	BusinessID pgtype.UUID `json:"business_id"`
 	LimitCount int32       `json:"limit_count"`
 }
 
 type ListOTPClientAppsRow struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	Scopes                 []string         `json:"scopes"`
@@ -930,7 +1003,7 @@ type ListOTPClientAppsRow struct {
 }
 
 func (q *Queries) ListOTPClientApps(ctx context.Context, arg ListOTPClientAppsParams) ([]ListOTPClientAppsRow, error) {
-	rows, err := q.db.Query(ctx, listOTPClientApps, arg.IsActive, arg.LimitCount)
+	rows, err := q.db.Query(ctx, listOTPClientApps, arg.IsActive, arg.BusinessID, arg.LimitCount)
 	if err != nil {
 		return nil, err
 	}
@@ -939,6 +1012,7 @@ func (q *Queries) ListOTPClientApps(ctx context.Context, arg ListOTPClientAppsPa
 	for rows.Next() {
 		var i ListOTPClientAppsRow
 		if err := rows.Scan(
+			&i.BusinessID,
 			&i.ClientAppID,
 			&i.AppKey,
 			&i.Scopes,
@@ -1016,19 +1090,21 @@ func (q *Queries) ListOTPTemplates(ctx context.Context, limitCount int32) ([]Otp
 const updateOTPClientAppWithETag = `-- name: UpdateOTPClientAppWithETag :one
 UPDATE public.otp_client_apps
 SET
-    scopes = COALESCE($1, scopes),
-    rps_limit = COALESCE($2, rps_limit),
-    phone_cooldown_seconds = COALESCE($3, phone_cooldown_seconds),
-    phone_hourly_cap = COALESCE($4, phone_hourly_cap),
-    phone_daily_cap = COALESCE($5, phone_daily_cap),
-    ambiguous_timeout_policy = COALESCE($6, ambiguous_timeout_policy),
-    is_active = COALESCE($7, is_active),
-    api_key_hash = COALESCE($8, api_key_hash),
-    api_key_hash_key_id = COALESCE($9, api_key_hash_key_id),
-    updated_at = $10
-WHERE client_app_id = $11
-  AND updated_at = $12
+    business_id=coalesce($1::uuid,business_id),
+    scopes = COALESCE($2, scopes),
+    rps_limit = COALESCE($3, rps_limit),
+    phone_cooldown_seconds = COALESCE($4, phone_cooldown_seconds),
+    phone_hourly_cap = COALESCE($5, phone_hourly_cap),
+    phone_daily_cap = COALESCE($6, phone_daily_cap),
+    ambiguous_timeout_policy = COALESCE($7, ambiguous_timeout_policy),
+    is_active = COALESCE($8, is_active),
+    api_key_hash = COALESCE($9, api_key_hash),
+    api_key_hash_key_id = COALESCE($10, api_key_hash_key_id),
+    updated_at = $11
+WHERE client_app_id = $12
+  AND updated_at = $13
 RETURNING
+    business_id,
     client_app_id,
     app_key,
     scopes,
@@ -1043,6 +1119,7 @@ RETURNING
 `
 
 type UpdateOTPClientAppWithETagParams struct {
+	BusinessID             pgtype.UUID          `json:"business_id"`
 	Scopes                 []string             `json:"scopes"`
 	RpsLimit               pgtype.Int4          `json:"rps_limit"`
 	PhoneCooldownSeconds   pgtype.Int4          `json:"phone_cooldown_seconds"`
@@ -1058,6 +1135,7 @@ type UpdateOTPClientAppWithETagParams struct {
 }
 
 type UpdateOTPClientAppWithETagRow struct {
+	BusinessID             pgtype.UUID      `json:"business_id"`
 	ClientAppID            string           `json:"client_app_id"`
 	AppKey                 string           `json:"app_key"`
 	Scopes                 []string         `json:"scopes"`
@@ -1073,6 +1151,7 @@ type UpdateOTPClientAppWithETagRow struct {
 
 func (q *Queries) UpdateOTPClientAppWithETag(ctx context.Context, arg UpdateOTPClientAppWithETagParams) (UpdateOTPClientAppWithETagRow, error) {
 	row := q.db.QueryRow(ctx, updateOTPClientAppWithETag,
+		arg.BusinessID,
 		arg.Scopes,
 		arg.RpsLimit,
 		arg.PhoneCooldownSeconds,
@@ -1088,6 +1167,7 @@ func (q *Queries) UpdateOTPClientAppWithETag(ctx context.Context, arg UpdateOTPC
 	)
 	var i UpdateOTPClientAppWithETagRow
 	err := row.Scan(
+		&i.BusinessID,
 		&i.ClientAppID,
 		&i.AppKey,
 		&i.Scopes,

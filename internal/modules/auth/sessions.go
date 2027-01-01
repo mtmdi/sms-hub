@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
+
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -56,9 +56,9 @@ const csrfCookie = "__Host-admin_csrf"
 var pkce = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 
 type session struct {
-	id      Identity
-	csrf    [32]byte
-	expires time.Time
+	ID      Identity
+	CSRF    [32]byte
+	Expires time.Time
 }
 
 func randomBytes(n int) []byte {
@@ -73,9 +73,9 @@ func randomValue() string {
 }
 
 type receipt struct {
-	deadline, expires time.Time
-	encrypted         []byte
-	current           [32]byte
+	Deadline, Expires time.Time
+	Encrypted         []byte
+	Current           [32]byte
 }
 
 type response struct {
@@ -92,19 +92,15 @@ func (out response) write(w http.ResponseWriter) {
 	httpx.WriteJSON(w, 200, map[string]any{"access_token": jwt, "expires_in": 900, "token_type": "Bearer", "user": map[string]any{"admin_user_id": c.UserID, "display_name": c.DisplayName, "roles": c.Roles, "is_active": true}})
 }
 
-// Single API process. A restart requires login. Receipts are sealed under
-// a per-process key and bound to the original credential and transaction.
-
-func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, lookup Lookup) {
+func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, lookup Lookup, store RefreshSessionStore) {
 	u, err := url.Parse(redirect)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
 		u = &url.URL{}
 	}
 	origin := "https://" + u.Host
-	var mu sync.Mutex
-	sessions := map[[32]byte]session{}
-	used := map[string]receipt{}
-	block, err := aes.NewCipher(randomBytes(32))
+	keyMaterial := hmac.New(sha256.New, secret)
+	keyMaterial.Write([]byte("auth:refresh:receipt:v1"))
+	block, err := aes.NewCipher(keyMaterial.Sum(nil))
 	if err != nil {
 		panic(err)
 	}
@@ -113,7 +109,7 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 		panic(err)
 	}
 	keyPattern := regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-	var sweep time.Time
+
 	handle := func(refresh bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -139,6 +135,7 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 			}
 			now := time.Now()
 			var in Login
+			logout := r.URL.Path == "/api/v1/auth/logout"
 			var old, digest [32]byte
 			if refresh {
 				cookie, e := r.Cookie(refreshCookie)
@@ -160,40 +157,43 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 			fingerprint := hmac.New(sha256.New, secret)
 			json.NewEncoder(fingerprint).Encode([]any{key, origin, refresh, in, old, digest})
 			aad := fingerprint.Sum(nil)
-			mu.Lock()
-			if !now.Before(sweep) {
-				for k, s := range sessions {
-					if !now.Before(s.expires) {
-						delete(sessions, k)
-					}
-				}
-				for k, t := range used {
-					if !now.Before(t.expires) {
-						delete(used, k)
-					} else if !now.Before(t.deadline) && t.encrypted != nil {
-						t.encrypted = nil
-						used[k] = t
-					}
-				}
-				sweep = now.Add(time.Minute)
+			ctx := r.Context()
+			prior, _, e := store.Read(ctx, sessionKey(old))
+			if e != nil {
+				reject()
+				return
 			}
-			saved, duplicate := used[key]
-			current, valid := sessions[saved.current]
-			prior := sessions[old]
-			mu.Unlock()
+			if logout {
+				if !now.Before(prior.Expires) || subtle.ConstantTimeCompare(digest[:], prior.CSRF[:]) != 1 || store.Revoke(ctx, sessionKey(old)) != nil {
+					reject()
+					return
+				}
+				for _, name := range []string{refreshCookie, csrfCookie} {
+					http.SetCookie(w, &http.Cookie{Name: name, Secure: true, HttpOnly: name == refreshCookie, SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: -1})
+				}
+				w.WriteHeader(204)
+				return
+			}
+			receiptKey := "auth:refresh:receipt:" + key
+			saved, duplicate, e := store.Receipt(ctx, receiptKey)
+			if e != nil {
+				reject()
+				return
+			}
 			if duplicate {
-				if !valid || !now.Before(saved.deadline) || !now.Before(current.expires) {
+				current, valid, err := store.Read(ctx, sessionKey(saved.Current))
+				if err != nil || !valid || len(saved.Encrypted) < seal.NonceSize() || !now.Before(saved.Deadline) || !now.Before(current.Expires) {
 					reject()
 					return
 				}
 				n := seal.NonceSize()
-				plain, err := seal.Open(nil, saved.encrypted[:n], saved.encrypted[n:], aad)
+				plain, err := seal.Open(nil, saved.Encrypted[:n], saved.Encrypted[n:], aad)
 				var replay response
 				if err != nil || json.Unmarshal(plain, &replay) != nil {
 					reject()
 					return
 				}
-				active, err := lookup(r.Context(), current.id)
+				active, err := lookup(r.Context(), current.ID)
 				if err != nil || active.UserID != replay.Claims.UserID || !slices.Equal(active.Roles, replay.Claims.Roles) {
 					reject()
 					return
@@ -201,10 +201,10 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 				replay.write(w)
 				return
 			}
-			s := session{expires: now.Add(8 * time.Hour)}
+			s := session{Expires: now.Add(8 * time.Hour)}
 			if refresh {
 				s = prior
-				if !now.Before(s.expires) || subtle.ConstantTimeCompare(digest[:], s.csrf[:]) != 1 {
+				if !now.Before(s.Expires) || subtle.ConstantTimeCompare(digest[:], s.CSRF[:]) != 1 {
 					reject()
 					return
 				}
@@ -214,10 +214,10 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 					reject()
 					return
 				}
-				s.id = id
+				s.ID = id
 			}
-			c, e := lookup(r.Context(), s.id)
-			if e != nil || c.UserID == "" || c.Subject != s.id.Subject || len(c.Roles) == 0 {
+			c, e := lookup(r.Context(), s.ID)
+			if e != nil || c.UserID == "" || c.Subject != s.ID.Subject || len(c.Roles) == 0 {
 				reject()
 				return
 			}
@@ -229,27 +229,23 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 				return
 			}
 			token, csrf := randomValue(), randomValue()
-			s.csrf = sha256.Sum256([]byte(csrf))
-			mu.Lock()
-			_, valid = sessions[old]
-			_, duplicate = used[key]
-			if duplicate || refresh && !valid || !time.Now().Before(s.expires) {
-				mu.Unlock()
+			s.CSRF = sha256.Sum256([]byte(csrf))
+			out := response{token, csrf, jwt, c, s.Expires}
+			plain, _ := json.Marshal(out)
+			nonce := randomBytes(seal.NonceSize())
+			rec := receipt{now.Add(time.Minute), now.Add(24 * time.Hour), seal.Seal(nonce, nonce, plain, aad), sha256.Sum256([]byte(token))}
+			previous := ""
+			if refresh {
+				previous = sessionKey(old)
+			}
+			if !time.Now().Before(s.Expires) || store.Rotate(ctx, previous, sessionKey(rec.Current), s, receiptKey, rec) != nil {
 				reject()
 				return
 			}
-			if refresh {
-				delete(sessions, old)
-			}
-			sessions[sha256.Sum256([]byte(token))] = s
-			out := response{token, csrf, jwt, c, s.expires}
-			plain, _ := json.Marshal(out)
-			nonce := randomBytes(seal.NonceSize())
-			used[key] = receipt{now.Add(time.Minute), now.Add(24 * time.Hour), seal.Seal(nonce, nonce, plain, aad), sha256.Sum256([]byte(token))}
-			mu.Unlock()
 			out.write(w)
 		}
 	}
+	r.Post("/api/v1/auth/logout", handle(true))
 	r.Post("/api/v1/auth/login", handle(false))
 	r.Post("/api/v1/auth/refresh", handle(true))
 }

@@ -7,6 +7,7 @@ package campaigns
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,14 +19,14 @@ import (
 )
 
 const (
-	DefaultOptOutSuffix     = "\nلغو11"
-	DefaultShortLinkSample  = 22
-	DefaultShortCodeLength  = 7
-	DefaultFrequencyCap     = 2
-	DefaultFrequencyWindow  = 168 * time.Hour
-	DefaultWalletFreshness  = 15 * time.Minute
+	DefaultOptOutSuffix      = "\nلغو11"
+	DefaultShortLinkSample   = 22
+	DefaultShortCodeLength   = 7
+	DefaultFrequencyCap      = 2
+	DefaultFrequencyWindow   = 168 * time.Hour
+	DefaultWalletFreshness   = 15 * time.Minute
 	DefaultDLRWebhookMaxSkew = 300 * time.Second
-	DefaultDLRExpireWindow  = 48 * time.Hour
+	DefaultDLRExpireWindow   = 48 * time.Hour
 )
 
 var dlrPollSchedule = []time.Duration{
@@ -37,11 +38,11 @@ var dlrPollSchedule = []time.Duration{
 }
 
 var (
-	utmTokenPattern   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
-	localTimePattern  = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`)
-	operatorPattern   = regexp.MustCompile(`^([A-Za-z0-9_-]+|[*])$`)
+	utmTokenPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
+	localTimePattern   = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$`)
+	operatorPattern    = regexp.MustCompile(`^([A-Za-z0-9_-]+|[*])$`)
 	phonePrefixPattern = regexp.MustCompile(`^[0-9]{0,12}$`)
-	sigHeaderPattern  = regexp.MustCompile(`^v1=[0-9a-f]{64}$`)
+	sigHeaderPattern   = regexp.MustCompile(`^v1=[0-9a-f]{64}$`)
 )
 
 // FieldError captures a structured RFC 7807 field validation error matching OpenAPI ProblemFieldError.
@@ -180,44 +181,44 @@ type BlacklistWarning struct {
 type CreateCampaignRequest struct {
 	BusinessID              *string    `json:"business_id,omitempty"`
 	ShortDomainID           *string    `json:"short_domain_id,omitempty"`
-	Name                   string     `json:"name"`
-	SegmentID              string     `json:"segment_id"`
-	MessageTemplate        string     `json:"message_template"`
-	LandingURL             *string    `json:"landing_url,omitempty"`
-	UtmConfig              *UtmConfig `json:"utm_config,omitempty"`
-	ExcludeKnownBlacklisted *bool     `json:"exclude_known_blacklisted,omitempty"`
-	OverrideFrequencyCap   *bool      `json:"override_frequency_cap,omitempty"`
-	OverrideReason         *string    `json:"override_reason,omitempty"`
-	AttachOpaqueClickToken *bool      `json:"attach_opaque_click_token,omitempty"`
-	ProviderID             *string    `json:"provider_id,omitempty"`
-	LineID                 *string    `json:"line_id,omitempty"`
-	QuietStartLocal        string     `json:"quiet_start_local,omitempty"`
-	QuietEndLocal          string     `json:"quiet_end_local,omitempty"`
-	BudgetCapIRR           *int64     `json:"budget_cap_irr"`
+	Name                    string     `json:"name"`
+	SegmentID               string     `json:"segment_id"`
+	MessageTemplate         string     `json:"message_template"`
+	LandingURL              *string    `json:"landing_url,omitempty"`
+	UtmConfig               *UtmConfig `json:"utm_config,omitempty"`
+	ExcludeKnownBlacklisted *bool      `json:"exclude_known_blacklisted,omitempty"`
+	OverrideFrequencyCap    *bool      `json:"override_frequency_cap,omitempty"`
+	OverrideReason          *string    `json:"override_reason,omitempty"`
+	AttachOpaqueClickToken  *bool      `json:"attach_opaque_click_token,omitempty"`
+	ProviderID              *string    `json:"provider_id,omitempty"`
+	LineID                  *string    `json:"line_id,omitempty"`
+	QuietStartLocal         string     `json:"quiet_start_local,omitempty"`
+	QuietEndLocal           string     `json:"quiet_end_local,omitempty"`
+	BudgetCapIRR            *int64     `json:"budget_cap_irr"`
 }
 
 // UpdateCampaignRequest matches OpenAPI UpdateCampaignRequest.
 type UpdateCampaignRequest struct {
 	BusinessID              *string    `json:"business_id,omitempty"`
 	ShortDomainID           *string    `json:"short_domain_id,omitempty"`
-	Name                   *string    `json:"name,omitempty"`
-	SegmentID              *string    `json:"segment_id,omitempty"`
-	MessageTemplate        *string    `json:"message_template,omitempty"`
-	LandingURL             *string    `json:"landing_url,omitempty"`
-	HasLandingURL          bool       `json:"-"`
-	UtmConfig              *UtmConfig `json:"utm_config,omitempty"`
-	ExcludeKnownBlacklisted *bool     `json:"exclude_known_blacklisted,omitempty"`
-	OverrideFrequencyCap   *bool      `json:"override_frequency_cap,omitempty"`
-	OverrideReason         *string    `json:"override_reason,omitempty"`
-	HasOverrideReason      bool       `json:"-"`
-	AttachOpaqueClickToken *bool      `json:"attach_opaque_click_token,omitempty"`
-	ProviderID             *string    `json:"provider_id,omitempty"`
-	LineID                 *string    `json:"line_id,omitempty"`
-	HasRoute               bool       `json:"-"`
-	QuietStartLocal        *string    `json:"quiet_start_local,omitempty"`
-	QuietEndLocal          *string    `json:"quiet_end_local,omitempty"`
-	BudgetCapIRR           *int64     `json:"budget_cap_irr,omitempty"`
-	ScheduledAt            *time.Time `json:"scheduled_at,omitempty"`
+	Name                    *string    `json:"name,omitempty"`
+	SegmentID               *string    `json:"segment_id,omitempty"`
+	MessageTemplate         *string    `json:"message_template,omitempty"`
+	LandingURL              *string    `json:"landing_url,omitempty"`
+	HasLandingURL           bool       `json:"-"`
+	UtmConfig               *UtmConfig `json:"utm_config,omitempty"`
+	ExcludeKnownBlacklisted *bool      `json:"exclude_known_blacklisted,omitempty"`
+	OverrideFrequencyCap    *bool      `json:"override_frequency_cap,omitempty"`
+	OverrideReason          *string    `json:"override_reason,omitempty"`
+	HasOverrideReason       bool       `json:"-"`
+	AttachOpaqueClickToken  *bool      `json:"attach_opaque_click_token,omitempty"`
+	ProviderID              *string    `json:"provider_id,omitempty"`
+	LineID                  *string    `json:"line_id,omitempty"`
+	HasRoute                bool       `json:"-"`
+	QuietStartLocal         *string    `json:"quiet_start_local,omitempty"`
+	QuietEndLocal           *string    `json:"quiet_end_local,omitempty"`
+	BudgetCapIRR            *int64     `json:"budget_cap_irr,omitempty"`
+	ScheduledAt             *time.Time `json:"scheduled_at,omitempty"`
 }
 
 // ApproveAndLaunchRequest matches OpenAPI ApproveAndLaunchRequest.
@@ -230,43 +231,43 @@ type ApproveAndLaunchRequest struct {
 type Campaign struct {
 	BusinessID              *string           `json:"business_id,omitempty"`
 	ShortDomainID           *string           `json:"short_domain_id,omitempty"`
-	CampaignID             string            `json:"campaign_id"`
-	SegmentID              string            `json:"segment_id"`
-	Name                   string            `json:"name"`
-	MessageTemplate        string            `json:"message_template"`
-	OptOutSuffix           string            `json:"opt_out_suffix"`
-	LandingURL             *string           `json:"landing_url"`
-	UtmConfig              *UtmConfig        `json:"utm_config"`
-	ExcludeKnownBlacklisted bool             `json:"exclude_known_blacklisted"`
-	OverrideFrequencyCap   bool              `json:"override_frequency_cap"`
-	OverrideReason         *string           `json:"override_reason"`
-	AttachOpaqueClickToken bool              `json:"attach_opaque_click_token"`
-	BlacklistWarning       *BlacklistWarning `json:"blacklist_warning,omitempty"`
-	ProviderID             *string           `json:"provider_id"`
-	LineID                 *string           `json:"line_id"`
-	LineType               string            `json:"line_type"`
-	Timezone               string            `json:"timezone"`
-	QuietStartLocal        string            `json:"quiet_start_local"`
-	QuietEndLocal          string            `json:"quiet_end_local"`
-	BudgetCapIRR           int64             `json:"budget_cap_irr"`
-	Status                 string            `json:"status"`
-	RowVersion             int64             `json:"row_version"`
-	CreatedBy              string            `json:"-"`
-	CreatedAt              time.Time         `json:"created_at"`
-	UpdatedAt              time.Time         `json:"updated_at"`
-	ScheduledAt            *time.Time        `json:"scheduled_at"`
-	NextRunAt              *time.Time        `json:"next_run_at"`
-	PauseReason            *string           `json:"pause_reason"`
-	SnapshotRevision       int               `json:"snapshot_revision"`
-	SnapshotAt             *time.Time        `json:"snapshot_at"`
-	SnapshotRecipientCount *int              `json:"snapshot_recipient_count"`
-	SnapshotPartCount      *int64            `json:"snapshot_part_count"`
-	EstimatedCostIRR       *int64            `json:"estimated_cost_irr"`
-	SegmentVersion         *int64            `json:"segment_version"`
-	ApprovalRevision       *int              `json:"approval_revision"`
-	ApprovalMode           *string           `json:"approval_mode"`
-	ApprovedAt             *time.Time        `json:"approved_at"`
-	ProjectionReadyAt      *time.Time        `json:"projection_ready_at"`
+	CampaignID              string            `json:"campaign_id"`
+	SegmentID               string            `json:"segment_id"`
+	Name                    string            `json:"name"`
+	MessageTemplate         string            `json:"message_template"`
+	OptOutSuffix            string            `json:"opt_out_suffix"`
+	LandingURL              *string           `json:"landing_url"`
+	UtmConfig               *UtmConfig        `json:"utm_config"`
+	ExcludeKnownBlacklisted bool              `json:"exclude_known_blacklisted"`
+	OverrideFrequencyCap    bool              `json:"override_frequency_cap"`
+	OverrideReason          *string           `json:"override_reason"`
+	AttachOpaqueClickToken  bool              `json:"attach_opaque_click_token"`
+	BlacklistWarning        *BlacklistWarning `json:"blacklist_warning,omitempty"`
+	ProviderID              *string           `json:"provider_id"`
+	LineID                  *string           `json:"line_id"`
+	LineType                string            `json:"line_type"`
+	Timezone                string            `json:"timezone"`
+	QuietStartLocal         string            `json:"quiet_start_local"`
+	QuietEndLocal           string            `json:"quiet_end_local"`
+	BudgetCapIRR            int64             `json:"budget_cap_irr"`
+	Status                  string            `json:"status"`
+	RowVersion              int64             `json:"row_version"`
+	CreatedBy               string            `json:"-"`
+	CreatedAt               time.Time         `json:"created_at"`
+	UpdatedAt               time.Time         `json:"updated_at"`
+	ScheduledAt             *time.Time        `json:"scheduled_at"`
+	NextRunAt               *time.Time        `json:"next_run_at"`
+	PauseReason             *string           `json:"pause_reason"`
+	SnapshotRevision        int               `json:"snapshot_revision"`
+	SnapshotAt              *time.Time        `json:"snapshot_at"`
+	SnapshotRecipientCount  *int              `json:"snapshot_recipient_count"`
+	SnapshotPartCount       *int64            `json:"snapshot_part_count"`
+	EstimatedCostIRR        *int64            `json:"estimated_cost_irr"`
+	SegmentVersion          *int64            `json:"segment_version"`
+	ApprovalRevision        *int              `json:"approval_revision"`
+	ApprovalMode            *string           `json:"approval_mode"`
+	ApprovedAt              *time.Time        `json:"approved_at"`
+	ProjectionReadyAt       *time.Time        `json:"projection_ready_at"`
 }
 
 // PageMeta matches OpenAPI PageMeta.
@@ -285,12 +286,12 @@ type EncodingPreviewRequest struct {
 
 // EncodingPreview matches OpenAPI EncodingPreview.
 type EncodingPreview struct {
-	Encoding               string   `json:"encoding"`
-	CharCount              int      `json:"char_count"`
-	RenderedTextLength     int      `json:"rendered_text_length"`
-	PartCount              int      `json:"part_count"`
-	ContainsHiddenUCS2Chars bool    `json:"contains_hidden_ucs2_chars"`
-	Warnings               []string `json:"warnings"`
+	Encoding                string   `json:"encoding"`
+	CharCount               int      `json:"char_count"`
+	RenderedTextLength      int      `json:"rendered_text_length"`
+	PartCount               int      `json:"part_count"`
+	ContainsHiddenUCS2Chars bool     `json:"contains_hidden_ucs2_chars"`
+	Warnings                []string `json:"warnings"`
 }
 
 // ProviderSenderLine matches OpenAPI ProviderSenderLine.
@@ -353,18 +354,24 @@ type ProviderTariff struct {
 
 // CostReport matches OpenAPI CostReport.
 type CostReport struct {
-	From                    time.Time  `json:"from"`
-	To                      time.Time  `json:"to"`
-	TrafficType             *string    `json:"traffic_type"`
-	CampaignID              *string    `json:"campaign_id"`
-	ClientAppID             *string    `json:"client_app_id"`
-	ProviderID              *string    `json:"provider_id"`
-	EstimatedCostIRR        int64      `json:"estimated_cost_irr"`
-	ReconciledBilledCostIRR int64      `json:"reconciled_billed_cost_irr"`
-	RefundedCostIRR         int64      `json:"refunded_cost_irr"`
-	NetBilledCostIRR        int64      `json:"net_billed_cost_irr"`
-	TotalParts              int64      `json:"total_parts"`
-	LedgerEntryCount        int64      `json:"ledger_entry_count"`
+	Daily                   json.RawMessage `json:"daily"`
+	BusinessID              *string         `json:"business_id"`
+	GSM7Parts               int64           `json:"gsm7_parts"`
+	GSM7CostIRR             int64           `json:"gsm7_cost_irr"`
+	UCS2Parts               int64           `json:"ucs2_parts"`
+	UCS2CostIRR             int64           `json:"ucs2_cost_irr"`
+	From                    time.Time       `json:"from"`
+	To                      time.Time       `json:"to"`
+	TrafficType             *string         `json:"traffic_type"`
+	CampaignID              *string         `json:"campaign_id"`
+	ClientAppID             *string         `json:"client_app_id"`
+	ProviderID              *string         `json:"provider_id"`
+	EstimatedCostIRR        int64           `json:"estimated_cost_irr"`
+	ReconciledBilledCostIRR int64           `json:"reconciled_billed_cost_irr"`
+	RefundedCostIRR         int64           `json:"refunded_cost_irr"`
+	NetBilledCostIRR        int64           `json:"net_billed_cost_irr"`
+	TotalParts              int64           `json:"total_parts"`
+	LedgerEntryCount        int64           `json:"ledger_entry_count"`
 }
 
 // DlrWebhookRequest matches OpenAPI DlrWebhookRequest.

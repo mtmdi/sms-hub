@@ -487,12 +487,12 @@ func (r *PostgresRepository) CreateProviderTariff(ctx context.Context, req Creat
 	return out, false, err
 }
 
-func (r *PostgresRepository) GetCostReport(ctx context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID *string) (CostReport, error) {
+func (r *PostgresRepository) GetCostReport(ctx context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID, businessID *string) (CostReport, error) {
 	var tt sqlcgen.NullTrafficType
 	if trafficType != nil {
 		tt = sqlcgen.NullTrafficType{TrafficType: sqlcgen.TrafficType(*trafficType), Valid: true}
 	}
-	row, err := r.q.AggregateCostReport(ctx, sqlcgen.AggregateCostReportParams{
+	row, err := r.q.AggregateCostReport(ctx, sqlcgen.AggregateCostReportParams{BusinessID: pgUUIDPtr(businessID),
 		FromTs:      from.UTC(),
 		ToTs:        to.UTC(),
 		TrafficType: tt,
@@ -504,6 +504,7 @@ func (r *PostgresRepository) GetCostReport(ctx context.Context, from, to time.Ti
 		return CostReport{}, err
 	}
 	return CostReport{
+		Daily:                   row.Daily,
 		From:                    from.UTC(),
 		To:                      to.UTC(),
 		TrafficType:             trafficType,
@@ -513,9 +514,14 @@ func (r *PostgresRepository) GetCostReport(ctx context.Context, from, to time.Ti
 		EstimatedCostIRR:        row.EstimatedCostIrr,
 		ReconciledBilledCostIRR: row.ReconciledBilledCostIrr,
 		RefundedCostIRR:         row.RefundedCostIrr,
-		NetBilledCostIRR:        row.ReconciledBilledCostIrr - row.RefundedCostIrr,
+		NetBilledCostIRR:        row.EstimatedCostIrr + row.ReconciledBilledCostIrr - row.RefundedCostIrr,
 		TotalParts:              row.TotalParts,
 		LedgerEntryCount:        row.LedgerEntryCount,
+		BusinessID:              businessID,
+		GSM7Parts:               row.Gsm7Parts,
+		GSM7CostIRR:             row.Gsm7CostIrr,
+		UCS2Parts:               row.Ucs2Parts,
+		UCS2CostIRR:             row.Ucs2CostIrr,
 	}, nil
 }
 
@@ -537,25 +543,25 @@ func (r *PostgresRepository) CreateCampaign(ctx context.Context, c Campaign, ide
 			return e
 		}
 		row, err := q.CreateCampaign(ctx, sqlcgen.CreateCampaignParams{BusinessID: pgUUIDPtr(c.BusinessID), ShortDomainID: pgUUIDPtr(c.ShortDomainID),
-			CampaignID:             c.CampaignID,
-			SegmentID:              c.SegmentID,
-			Name:                   c.Name,
-			MessageTemplate:        c.MessageTemplate,
-			OptOutSuffix:           c.OptOutSuffix,
-			LandingUrl:             pgTextPtr(c.LandingURL),
-			UtmConfig:              utmJSON,
-			ProviderID:             pgUUIDPtr(c.ProviderID),
-			LineID:                 pgUUIDPtr(c.LineID),
-			QuietStartLocal:        pgTimeFromClock(c.QuietStartLocal),
-			QuietEndLocal:          pgTimeFromClock(c.QuietEndLocal),
-			BudgetCapIrr:           c.BudgetCapIRR,
+			CampaignID:              c.CampaignID,
+			SegmentID:               c.SegmentID,
+			Name:                    c.Name,
+			MessageTemplate:         c.MessageTemplate,
+			OptOutSuffix:            c.OptOutSuffix,
+			LandingUrl:              pgTextPtr(c.LandingURL),
+			UtmConfig:               utmJSON,
+			ProviderID:              pgUUIDPtr(c.ProviderID),
+			LineID:                  pgUUIDPtr(c.LineID),
+			QuietStartLocal:         pgTimeFromClock(c.QuietStartLocal),
+			QuietEndLocal:           pgTimeFromClock(c.QuietEndLocal),
+			BudgetCapIrr:            c.BudgetCapIRR,
 			ExcludeKnownBlacklisted: c.ExcludeKnownBlacklisted,
-			OverrideFrequencyCap:   c.OverrideFrequencyCap,
-			OverrideReason:         pgTextPtr(c.OverrideReason),
-			AttachOpaqueClickToken: c.AttachOpaqueClickToken,
-			CreatedBy:              c.CreatedBy,
-			CreatedAt:              c.CreatedAt,
-			UpdatedAt:              c.UpdatedAt,
+			OverrideFrequencyCap:    c.OverrideFrequencyCap,
+			OverrideReason:          pgTextPtr(c.OverrideReason),
+			AttachOpaqueClickToken:  c.AttachOpaqueClickToken,
+			CreatedBy:               c.CreatedBy,
+			CreatedAt:               c.CreatedAt,
+			UpdatedAt:               c.UpdatedAt,
 		})
 		if err != nil {
 			return err
@@ -602,12 +608,12 @@ func (r *PostgresRepository) ListCampaigns(ctx context.Context, status, segmentI
 		bid = beforeID
 	}
 	rows, err := r.q.ListCampaigns(ctx, sqlcgen.ListCampaignsParams{
-		Status:    st,
-		SegmentID: pgUUIDPtr(segmentID),
+		Status:     st,
+		SegmentID:  pgUUIDPtr(segmentID),
 		BusinessID: pgUUIDPtr(businessID),
-		BeforeAt:  bat,
-		BeforeID:  bid,
-		PageSize:  int32(limit),
+		BeforeAt:   bat,
+		BeforeID:   bid,
+		PageSize:   int32(limit),
 	})
 	if err != nil {
 		return nil, err

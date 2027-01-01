@@ -240,6 +240,11 @@ it("renders wallet and reconciled cost from the mounted endpoints", async () => 
         ? page([account])
         : p.includes("reports/costs")
           ? {
+              daily: [{ day: "2026-10-01", cost_irr: 1600, parts: 15 }],
+              gsm7_parts: 5,
+              ucs2_parts: 10,
+              gsm7_cost_irr: 600,
+              ucs2_cost_irr: 1000,
               ledger_entry_count: 1,
               reconciled_billed_cost_irr: 1680,
               net_billed_cost_irr: 1600,
@@ -252,7 +257,9 @@ it("renders wallet and reconciled cost from the mounted endpoints", async () => 
   fireEvent.click(screen.getByText("هزینه و اعتبار"));
   await screen.findByText("۱٬۶۸۰ ریال");
   expect(screen.getByText("کمبود اعتبار")).toBeTruthy();
-  expect(screen.getByText("— / —")).toBeTruthy();
+  expect(screen.getByText("GSM-7")).toBeTruthy();
+  expect(screen.getByText("UCS-2")).toBeTruthy();
+  expect(screen.getByText("هزینه روزانه به ریال")).toBeTruthy();
   fireEvent.click(screen.getByText("۹۰ روز"));
   await waitFor(() =>
     expect(

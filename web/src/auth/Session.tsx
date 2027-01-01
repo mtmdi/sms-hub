@@ -7,7 +7,13 @@ import {
 } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { MessageSquareText, ArrowLeft } from "lucide-react";
-import { api, sessionKey, bindRefresh } from "../api/client";
+import {
+  api,
+  sessionKey,
+  bindRefresh,
+  csrfCookie,
+  refreshKey,
+} from "../api/client";
 import { ErrorBox, State } from "../components/ui";
 type User = {
   admin_user_id: string;
@@ -38,9 +44,22 @@ export function Session({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [signed, set] = useState(() => !!sessionStorage.getItem(sessionKey));
   function logout() {
+    const csrf = csrfCookie();
+    if (csrf && sessionStorage.getItem(refreshKey) === csrf) {
+      void fetch("/api/v1/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          "X-CSRF-Token": csrf,
+          "Idempotency-Key": crypto.randomUUID(),
+          "X-Request-Id": crypto.randomUUID(),
+        },
+      }).catch(() => {});
+    }
     sessionStorage.removeItem(sessionKey);
     bindRefresh(false);
-    document.cookie = "__Host-admin_csrf=; Max-Age=0; Secure; SameSite=Strict; Path=/";
     client.clear();
     set(false);
   }

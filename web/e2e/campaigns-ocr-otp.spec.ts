@@ -113,16 +113,16 @@ test("OTP service line and Persian ERR-OTP-003", async ({ app, page }) => {
   await expect(page.getByRole("alert")).toContainText("خط خدماتی");
   await expect(page.getByRole("alert")).toContainText("ERR-OTP-003");
 });
-test("app-scoped dispatch lookup exposes only a mask", async ({
-  app,
-  page,
-}) => {
+
+test("masked admin history, no client credentials", async ({ app, page }) => {
   await app.open("/otp");
   await button(page, "ارسال‌ها").click();
-  await page.getByLabel("شناسه ارسال").fill(uid(48));
-  await page.getByLabel("X-API-Key").fill(secret);
-  await button(page, "استعلام").click();
-  await expect(page.getByText("+989******00")).toHaveCSS("direction", "ltr");
-  await expect(page.getByLabel("X-API-Key")).toHaveValue("");
+  await expect(page.getByText("+989***0000")).toHaveCSS("direction", "ltr");
   await expect(page.locator("body")).not.toContainText(phone);
+  await expect(page.getByLabel("X-API-Key")).toHaveCount(0);
+  const filtered = page.waitForRequest((r) =>
+    r.url().includes("/otp/dispatches?status=FAILED"),
+  );
+  await page.getByLabel("وضعیت ارسال").selectOption("FAILED");
+  await filtered;
 });

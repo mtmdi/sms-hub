@@ -16,6 +16,7 @@ import { Custom, split, useAttributes } from "./Attributes";
 import { useGeo } from "./geo";
 import { useTags } from "./Tags";
 type Contact = Version & {
+  tag_ids?: string[];
   contact_id: string;
   first_name?: string;
   last_name?: string;
@@ -238,7 +239,7 @@ export function ContactForm({
 }
 export function Contacts() {
   const business = useBusiness(),
-    { tags, toggle } = useTags();
+    labels = useTags();
   const [label, filter] = useState(""),
     [draft, typeSearch] = useState(""),
     [term, search] = useState(""),
@@ -255,42 +256,22 @@ export function Contacts() {
       stack.at(-1),
       term,
       label,
-      tags[label],
     ],
     gcTime: 0,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const data: Contact[] = [];
-      let cursor = stack.at(-1);
-      const local = !!(label || term);
-      // No text/tag query parameters exist. Bound work per click and resume with the server cursor.
-      for (let page = 0; page < 5 && !signal.aborted; page++) {
-        const path =
-          "/contacts" +
+    queryFn: () =>
+      api<Page<Contact>>(
+        "/contacts" +
           query({
             business_id: business,
             province_id,
             city_id,
-            cursor,
-            limit: local ? "100" : "20",
-          });
-        const result: Page<Contact> = await api(path);
-        const needle =
-          phone(term) || digits(term.trim()).replace(/^09/, "+989");
-        data.push(
-          ...(result.data ?? []).filter(
-            (c) =>
-              (!label || tags[label]?.includes(c.contact_id)) &&
-              [c.phone_e164, [c.first_name, c.last_name].join(" ")].some((x) =>
-                x.includes(needle),
-              ),
-          ),
-        );
-        cursor = result.meta.next_cursor ?? undefined;
-        if (data.length || !cursor || !local) break;
-      }
-      return { data, meta: { next_cursor: cursor } };
-    },
+            cursor: stack.at(-1),
+            limit: "20",
+            q: phone(term) || digits(term.trim()),
+            tag_id: label,
+          }),
+      ),
   });
   const write = useWrite();
   const rows = q.data?.data;
@@ -344,6 +325,7 @@ export function Contacts() {
               set([]);
             }}
           />
+          <ErrorBox error={labels.error} />
           <select
             aria-label="برچسب"
             value={label}
@@ -352,12 +334,15 @@ export function Contacts() {
               set([]);
             }}
           >
-            <option value="">برچسب محلی</option>
-            {Object.keys(tags).map((x) => (
-              <option key={x}>{x}</option>
+            <option value="">همه برچسب‌ها</option>
+            {(labels.data ?? []).map((x) => (
+              <option key={x.tag_id} value={x.tag_id}>
+                {x.label_fa}
+              </option>
             ))}
           </select>
         </div>
+        <ErrorBox error={labels.error} />
         <ErrorBox error={write.error} />
         <State
           q={q}
@@ -464,18 +449,40 @@ export function Contacts() {
         <ContactForm row={editing} close={() => edit(undefined)} />
       )}
       {tagging && (
-        <Drawer title="برچسب‌های محلی" close={() => assign("")}>
-          {Object.entries(tags).map(([name, ids]) => (
-            <label key={name}>
-              <input
-                type="checkbox"
-                checked={ids.includes(tagging)}
-                onChange={() => toggle(name, tagging)}
-              />
-              {name}
-            </label>
-          ))}
-          {!Object.keys(tags).length && "ابتدا یک برچسب بسازید."}
+        <Drawer title="برچسب‌های مخاطب" close={() => assign("")}>
+          <State q={labels} empty={!labels.data?.length}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                write.mutate(
+                  {
+                    path: "/contacts/" + tagging + "/tags",
+                    method: "PUT",
+                    body: {
+                      tag_ids: new FormData(e.currentTarget).getAll("tag"),
+                    },
+                  },
+                  { onSuccess: () => assign("") },
+                );
+              }}
+            >
+              {labels.data?.map((t) => (
+                <label key={t.tag_id}>
+                  <input
+                    type="checkbox"
+                    name="tag"
+                    value={t.tag_id}
+                    defaultChecked={rows
+                      ?.find((x) => x.contact_id === tagging)
+                      ?.tag_ids?.includes(t.tag_id)}
+                  />
+                  {t.label_fa}
+                </label>
+              ))}
+              <ErrorBox error={write.error} />
+              <button disabled={write.isPending}>ذخیره برچسب‌ها</button>
+            </form>
+          </State>
         </Drawer>
       )}
     </>
