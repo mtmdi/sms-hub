@@ -430,6 +430,7 @@ export function Wallet({ account: a }: { account: Account }) {
 const periods = { "7": "۷ روز", "30": "۳۰ روز", "90": "۹۰ روز" };
 const present = (c: Cost | null) => (c?.ledger_entry_count ? c : null);
 function Costs({ otp }: { otp: boolean }) {
+  const business = useBusiness();
   const [days, set] = useState("7");
   const providers = useQuery({
     queryKey: ["report-providers"],
@@ -438,8 +439,9 @@ function Costs({ otp }: { otp: boolean }) {
     retry: false,
   });
   const q = useQuery({
-    queryKey: ["report-costs", days, otp],
-    queryFn: () => costReport(Number(days), otp),
+    queryKey: ["report-costs", days, otp, business],
+    queryFn: () =>
+      costReport(Number(days), otp, Date.now(), business || undefined),
     refetchInterval: 60000,
     retry: false,
   });
@@ -470,7 +472,8 @@ function Costs({ otp }: { otp: boolean }) {
       </Panel>
       <div className="bar">
         <h2>
-          {otp ? "هزینه و حجم کل مجموعه" : "هزینه و حجم تبلیغاتی کل مجموعه"}
+          {otp ? "هزینه و حجم" : "هزینه و حجم تبلیغاتی"}{" "}
+          {business ? "کسب‌وکار انتخابی" : "کل مجموعه"}
         </h2>
         <Switch value={days} change={set} items={periods} />
       </div>
@@ -489,6 +492,39 @@ function Costs({ otp }: { otp: boolean }) {
                 {jalali(from)} تا {jalali(to, true)} · تهران
               </small>
               <div className="report-grid">
+                <Metric label="GSM-7" value={number(current?.gsm7_parts)}>
+                  {formatIRR(current?.gsm7_cost_irr)}
+                </Metric>
+                <Metric label="UCS-2" value={number(current?.ucs2_parts)}>
+                  {formatIRR(current?.ucs2_cost_irr)}
+                </Metric>
+                {current?.daily?.length ? (
+                  <details>
+                    <summary>هزینه روزانه به ریال</summary>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>روز</th>
+                          <th>بخش</th>
+                          <th>ریال</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {current.daily.map((d) => (
+                          <tr key={d.day}>
+                            <td>
+                              {new Date(d.day).toLocaleDateString("fa-IR", {
+                                timeZone: "Asia/Tehran",
+                              })}
+                            </td>
+                            <td>{number(d.parts)}</td>
+                            <td>{number(d.cost_irr)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                ) : null}
                 <Metric
                   label="مجموع بخش‌ها"
                   value={number(current?.total_parts)}
@@ -526,9 +562,6 @@ function Costs({ otp }: { otp: boolean }) {
                     {number(c?.total_parts)} بخش
                   </Metric>
                 ))}
-                <Metric label="سهم GSM-7 / UCS-2" tone="neutral" value="— / —">
-                  تفکیک ناموجود
-                </Metric>
               </div>
               {!current ? (
                 <Empty

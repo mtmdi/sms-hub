@@ -10,6 +10,7 @@ import { useGeo, type Names } from "../crm/geo";
 type Group = { op: "AND" | "OR" | "NOT"; children: Node[] };
 type Rule = { field: string; operator: string; value: unknown };
 type Node =
+  | { predicate: "has_tag"; tag_id: string }
   | Group
   | Rule
   | { predicate: "clicked_campaign"; campaign_id: string }
@@ -43,7 +44,11 @@ const ops: Record<string, string> = {
 const genders = { MALE: "مرد", FEMALE: "زن", OTHER: "سایر", UNKNOWN: "نامشخص" };
 type Field = { label: string; kind: string; options?: Record<string, string> };
 type Fields = Record<string, Field>;
-function fields(attrs: Attribute[], provinces: Names = {}, cities: Record<string, Names> = {}): Fields {
+function fields(
+  attrs: Attribute[],
+  provinces: Names = {},
+  cities: Record<string, Names> = {},
+): Fields {
   const out: Fields = {
     gender: { label: "جنسیت", kind: "ENUM", options: genders },
     province_id: { label: "استان", kind: "NUMBER", options: provinces },
@@ -54,6 +59,7 @@ function fields(attrs: Attribute[], provinces: Names = {}, cities: Record<string
     },
     birth_year: { label: "سال تولد میلادی", kind: "NUMBER" },
     birth_date: { label: "تاریخ تولد میلادی", kind: "DATE" },
+    has_tag: { label: "برچسب", kind: "EVENT", options: {} },
     clicked_campaign: { label: "کلیک روی کمپین", kind: "EVENT" },
     not_sent_sms_in_last_days: {
       label: "بدون ارسال در روزهای اخیر",
@@ -87,6 +93,15 @@ export function serialize(node: Node, dict = fields([])): Node {
   function walk(n: Node): Node {
     if ("op" in n) return { ...n, children: n.children.map(walk) };
     if ("predicate" in n) {
+      if (n.predicate === "has_tag") {
+        if (
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+            n.tag_id,
+          )
+        )
+          throw Error();
+        return n;
+      }
       if (
         n.predicate === "clicked_campaign"
           ? !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -228,6 +243,8 @@ function Builder({
   const key = "predicate" in n ? n.predicate : n.field,
     f = dict[key];
   function change(field: string, operator?: string) {
+    if (field === "has_tag")
+      return update({ predicate: "has_tag", tag_id: "" });
     if (field === "clicked_campaign")
       return update({ predicate: field, campaign_id: "" });
     if (field === "not_sent_sms_in_last_days")
@@ -262,7 +279,20 @@ function Builder({
         </option>
       </select>
       {"predicate" in n ? (
-        n.predicate === "clicked_campaign" ? (
+        n.predicate === "has_tag" ? (
+          <select
+            aria-label="برچسب شرط"
+            value={n.tag_id}
+            onChange={(e) => update({ ...n, tag_id: e.target.value })}
+          >
+            <option value="">انتخاب برچسب</option>
+            {Object.entries(dict.has_tag.options ?? {}).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : n.predicate === "clicked_campaign" ? (
           <input
             dir="ltr"
             aria-label="شناسه کمپین"
@@ -336,6 +366,10 @@ export function Segments() {
     [name, input] = useState("");
   const { provinces, cities, message } = useGeo();
   const dict = fields(attrs.data ?? [], provinces, cities);
+  const tags = useRows<{ tag_id: string; label_fa: string }>("/tags");
+  dict.has_tag.options = Object.fromEntries(
+    (tags.data ?? []).map((t) => [t.tag_id, t.label_fa]),
+  );
   let ast: Node | undefined;
   try {
     ast = serialize(tree, dict);
@@ -369,6 +403,7 @@ export function Segments() {
       </div>
       <section>
         {message && <small role="status">{message}</small>}
+        <ErrorBox error={tags.error} />
         <State q={attrs}>
           <Builder n={tree} update={change} dict={dict} />
           {!ast && (

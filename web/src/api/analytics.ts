@@ -25,6 +25,11 @@ export type Account = Provider & {
   low_balance_threshold_irr: number;
 };
 export type Cost = {
+  daily?: { day: string; parts: number; cost_irr: number }[];
+  gsm7_parts?: number;
+  ucs2_parts?: number;
+  gsm7_cost_irr?: number;
+  ucs2_cost_irr?: number;
   total_parts: number | null;
   estimated_cost_irr: number | null;
   reconciled_billed_cost_irr: number | null;
@@ -71,11 +76,18 @@ export async function breakdown(
     asOf: first.as_of,
   };
 }
-export async function costReport(days: number, otp: boolean, now = Date.now()) {
+export async function costReport(
+  days: number,
+  otp: boolean,
+  now = Date.now(),
+  business_id?: string,
+) {
   const from = new Date(now - days * 86400000).toISOString(),
     to = new Date(now).toISOString();
   const get = (traffic_type?: string) =>
-    api<Cost>("/reports/costs" + query({ from, to, traffic_type }));
+    api<Cost>(
+      "/reports/costs" + query({ from, to, traffic_type, business_id }),
+    );
   const [campaign, service, total] = await Promise.all([
     get("CAMPAIGN"),
     otp ? get("OTP") : null,

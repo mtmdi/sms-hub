@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, all, sessionKey, useRows, versioned } from "../../api/client";
 import { Drawer, ErrorBox, State, Options } from "../../components/ui";
 const root = "/ocr/batches";
@@ -536,6 +536,10 @@ function BatchPanel({ id }: { id: string }) {
     queryKey: [path],
     queryFn: () => versioned<Batch>(path),
     refetchInterval: (q) =>
+      (["CANCELLED", "FAILED", "COMPLETED"].includes(
+        q.state.data?.data.status ?? "",
+      ) &&
+        !q.state.data?.data.purged_at) ||
       [
         "UPLOADED",
         "QUEUED",
@@ -546,6 +550,16 @@ function BatchPanel({ id }: { id: string }) {
         ? 4000
         : false,
   });
+  const cache = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => api<Batch>(path + "/cancel", "POST", {}, q.data!.etag),
+    onSuccess: async () => {
+      await Promise.all([
+        q.refetch(),
+        cache.invalidateQueries({ queryKey: [root] }),
+      ]);
+    },
+  });
   const b = q.data?.data;
   return (
     <State q={q}>
@@ -553,6 +567,23 @@ function BatchPanel({ id }: { id: string }) {
         <>
           <div className="bar">
             <span className="badge">{states[b.status]}</span>
+            {[
+              "UPLOADED",
+              "QUEUED",
+              "PREPROCESSING",
+              "EXTRACTING",
+              "READY_FOR_REVIEW",
+            ].includes(b.status) && (
+              <button
+                disabled={!q.data?.etag || cancel.isPending}
+                onClick={() => {
+                  if (confirm("دسته لغو و تصاویر حذف شوند؟")) cancel.mutate();
+                }}
+              >
+                لغو دسته
+              </button>
+            )}
+            <ErrorBox error={cancel.error} />
             {b.source_image_count} تصویر · {b.staged_row_count} ردیف
             <button onClick={() => q.refetch()}>بازخوانی</button>
           </div>
@@ -579,10 +610,13 @@ function BatchPanel({ id }: { id: string }) {
   );
 }
 export function Ocr() {
-  const [ids, set] = useState<string[]>([]),
+  const history = useRows<Batch>(root);
+
+  const [id, set] = useState(""),
     [upload, show] = useState(false);
   function open(id: string) {
-    set([id, ...ids.filter((x) => x !== id)]);
+    void history.refetch();
+    set(id);
     show(false);
   }
   return (
@@ -593,6 +627,20 @@ export function Ocr() {
           دسته جدید
         </button>
       </div>
+      <details>
+        <summary>تاریخچه دسته‌ها</summary>
+        <State q={history} empty={!history.data?.length}>
+          {history.data?.map((x) => (
+            <button key={x.batch_id} onClick={() => open(x.batch_id)}>
+              <bdi>{x.batch_id}</bdi> · {states[x.status]} ·{" "}
+              {x.staged_row_count} ردیف ·{" "}
+              {x.purged_at
+                ? new Date(x.purged_at).toLocaleString("fa-IR")
+                : "—"}
+            </button>
+          ))}
+        </State>
+      </details>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -610,23 +658,10 @@ export function Ocr() {
           <button>باز کردن</button>
         </div>
       </form>
-      <div className="tools">
-        {ids.map((id) => (
-          <button
-            key={id}
-            aria-pressed={id === ids[0]}
-            onClick={() => open(id)}
-          >
-            <bdi>{id}</bdi>
-          </button>
-        ))}
-      </div>
-      {ids.length ? (
-        <BatchPanel key={ids[0]} id={ids[0]} />
+      {id ? (
+        <BatchPanel key={id} id={id} />
       ) : (
-        <p className="empty">
-          برای شروع تصاویر را بارگذاری کنید یا شناسه دسته را وارد کنید.
-        </p>
+        <p className="empty">برای مشاهده جزئیات یک دسته را باز کنید.</p>
       )}
       {upload && <Upload done={open} close={() => show(false)} />}
     </section>

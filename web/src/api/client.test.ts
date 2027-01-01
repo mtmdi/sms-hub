@@ -110,25 +110,41 @@ it("rejects invalid event windows and oversized groups", () => {
 });
 
 it("rotates a PKCE session once and retries with the original idempotency key", async () => {
-  sessionStorage.setItem(sessionKey,"expired");
-  sessionStorage.setItem("hub.refreshable","a".repeat(43));
+  sessionStorage.setItem(sessionKey, "expired");
+  sessionStorage.setItem("hub.refreshable", "a".repeat(43));
   const csrf = "a".repeat(43);
-  const cookie = vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-admin_csrf="+csrf);
-  const mock = vi.fn(async (path:string, opts:RequestInit) => {
+  const cookie = vi
+    .spyOn(document, "cookie", "get")
+    .mockReturnValue("__Host-admin_csrf=" + csrf);
+  const mock = vi.fn(async (path: string, opts: RequestInit) => {
     const h = new Headers(opts.headers);
-    if(path.endsWith("/refresh")){
+    if (path.endsWith("/refresh")) {
       expect(h.get("X-CSRF-Token")).toBe(csrf);
       expect(h.has("Authorization")).toBe(false);
-      return Response.json({access_token:"renewed"});
+      return Response.json({ access_token: "renewed" });
     }
-    return h.get("Authorization")==="Bearer renewed" ? Response.json({ok:true}) : Response.json({}, {status:401});
+    return h.get("Authorization") === "Bearer renewed"
+      ? Response.json({ ok: true })
+      : Response.json({}, { status: 401 });
   });
-  vi.stubGlobal("fetch",mock);
+  vi.stubGlobal("fetch", mock);
   try {
-    expect(await api("/contacts","POST",{})).toEqual({ok:true});
+    expect(await api("/contacts", "POST", {})).toEqual({ ok: true });
     expect(mock).toHaveBeenCalledTimes(3);
-    const key = (i:number) => new Headers(mock.mock.calls[i][1].headers).get("Idempotency-Key");
+    const key = (i: number) =>
+      new Headers(mock.mock.calls[i][1].headers).get("Idempotency-Key");
     expect(key(0)).toBe(key(2));
     expect(key(1)).not.toBe(key(0));
-  } finally { cookie.mockRestore(); }
+  } finally {
+    cookie.mockRestore();
+  }
+});
+
+it("serializes a tag rule and rejects malformed IDs", () => {
+  const tag_id = "01950000-0000-7000-8000-000000000001";
+  expect(serialize({ predicate: "has_tag", tag_id })).toEqual({
+    predicate: "has_tag",
+    tag_id,
+  });
+  expect(() => serialize({ predicate: "has_tag", tag_id: "bad" })).toThrow();
 });

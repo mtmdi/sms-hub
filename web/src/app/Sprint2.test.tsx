@@ -190,6 +190,9 @@ it("reloads the version on 412 and sends the new ETag on retry", async () => {
       { headers: { ETag: '"v' + n + '"' } },
     );
   mock
+    .mockResolvedValueOnce(
+      Response.json({ items: [], meta: { next_cursor: null } }),
+    )
     .mockResolvedValueOnce(app(1))
     .mockResolvedValueOnce(
       Response.json({ error_code: "ERR-SYS-004" }, { status: 412 }),
@@ -215,6 +218,12 @@ it("clears one-time key on dismissal", async () => {
   vi.stubGlobal("localStorage", { setItem: write });
   mock
     .mockResolvedValueOnce(Response.json({ items: [] }))
+    .mockResolvedValueOnce(
+      Response.json({ items: [], meta: { next_cursor: null } }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ items: [], meta: { next_cursor: null } }),
+    )
     .mockResolvedValueOnce(Response.json({ api_key: "one-time-demo" }))
     .mockResolvedValue(Response.json({ items: [] }));
   mount(<Otp />);

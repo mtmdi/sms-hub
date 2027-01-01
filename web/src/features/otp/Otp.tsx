@@ -1,8 +1,9 @@
+import { ApiError } from "../../api/client";
+import { useBusiness } from "../../app/Shell";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
-  ApiError,
   lines,
   useRows,
   useWrite,
@@ -23,6 +24,7 @@ const policies: Record<string, string> = {
   HOLD_ON_AMBIGUOUS_TIMEOUT: "انتظار برای نتیجه",
 };
 type App = {
+  business_id?: string;
   client_app_id: string;
   app_key: string;
   is_active: boolean;
@@ -36,9 +38,15 @@ type Pattern = {
   line_type: string;
 };
 function useDirectory<T>(path: string) {
+  const business = useBusiness();
+  const scope =
+    path === apps && business
+      ? "?business_id=" + encodeURIComponent(business)
+      : "";
   return useQuery({
-    queryKey: [path],
-    queryFn: async () => (await api<{ items: T[] | null }>(path)).items ?? [],
+    queryKey: [path, scope],
+    queryFn: async () =>
+      (await api<{ items: T[] | null }>(path + scope)).items ?? [],
   });
 }
 function KeyModal({ value, close }: { value: string; close: () => void }) {
@@ -72,6 +80,9 @@ export function AppEditor({
   id: string;
   finish: (key?: string) => void;
 }) {
+  const brands = useRows<{ business_id: string; name_fa: string }>(
+    "/businesses",
+  );
   const creating = id === "new",
     path = creating ? apps : apps + "/" + id;
   const q = useQuery({
@@ -104,6 +115,7 @@ export function AppEditor({
         B(true);
         try {
           const payload = {
+            business_id: f.get("business_id") || undefined,
             ...(creating
               ? { app_key: f.get("app_key"), scopes: ["otp:send"] }
               : { rotate_api_key: f.has("rotate") }),
@@ -151,6 +163,18 @@ export function AppEditor({
           busy || conflict || (!creating && (!q.data?.etag || q.isFetching))
         }
       >
+        <label>
+          کسب‌وکار برنامه
+          <select name="business_id" defaultValue={app?.business_id ?? ""}>
+            <option value="">بدون تخصیص</option>
+            {brands.data?.map((b) => (
+              <option key={b.business_id} value={b.business_id}>
+                {b.name_fa}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ErrorBox error={brands.error} />
         <label>
           شناسه برنامه
           <input
@@ -203,6 +227,9 @@ export function AppEditor({
   );
 }
 function Clients() {
+  const brands = useRows<{ business_id: string; name_fa: string }>(
+    "/businesses",
+  );
   const q = useDirectory<App>(apps),
     cache = useQueryClient();
   const [id, set] = useState(""),
@@ -218,6 +245,7 @@ function Clients() {
             <thead>
               <tr>
                 <th>برنامه</th>
+                <th>کسب‌وکار</th>
                 <th>دسترسی</th>
                 {Object.values(caps).map((v) => (
                   <th key={v}>{v}</th>
@@ -232,6 +260,13 @@ function Clients() {
                     <button onClick={() => set(a.client_app_id)}>
                       {a.app_key}
                     </button>
+                  </td>
+                  <td>
+                    {a.business_id
+                      ? (brands.data?.find(
+                          (b) => b.business_id === a.business_id,
+                        )?.name_fa ?? "—")
+                      : "بدون انتساب"}
                   </td>
                   <td>
                     <span className="badge">
@@ -380,97 +415,67 @@ function Patterns() {
   );
 }
 type Receipt = {
+  created_at: string;
   dispatch_id: string;
   masked_phone: string;
-  provider_used: string;
+  provider_id: string | null;
   status: string;
   failover_triggered: boolean;
+  part_count: number;
+  estimated_cost_irr: number;
+  actual_cost_irr: number | null;
 };
 export function masked(value: string) {
   return /^\+989\*{3,}(?:\d{2}|\d{4})$/.test(value) ? value : "—";
 }
 function Inspector() {
-  const [rows, set] = useState<Receipt[]>([]),
-    [err, error] = useState<unknown>(),
-    [busy, B] = useState(false);
+  const business = useBusiness();
+  const appsQuery = useDirectory<App>(apps);
+  const [status, change] = useState(""),
+    [app, select] = useState("");
+  const logs = useRows<Receipt>("/otp/dispatches", {
+    business_id: business,
+    client_app_id: app,
+    status,
+  });
+  const rows = logs.data ?? [];
   return (
     <>
-      <p>استعلام با کلید برنامه · فقط نتایج همین صفحه</p>
-      <form
-        autoComplete="off"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const f = new FormData(e.currentTarget),
-            id = String(f.get("id"));
-          e.currentTarget.reset();
-          B(true);
-          error(undefined);
-          try {
-            const res = await fetch(
-              "/api/v1/otp/dispatches/" + encodeURIComponent(id),
-              {
-                headers: {
-                  "X-API-Key": String(f.get("key")),
-                  "X-Request-Id": crypto.randomUUID(),
-                },
-                cache: "no-store",
-                credentials: "omit",
-                redirect: "error",
-              },
-            );
-            if (!res.ok)
-              throw new ApiError({
-                status: res.status,
-                error_code: (await res.json()).error_code,
-              });
-            const {
-              dispatch_id,
-              masked_phone,
-              provider_used,
-              status,
-              failover_triggered,
-            }: Receipt = await res.json();
-            set((prev) =>
-              [
-                {
-                  dispatch_id,
-                  masked_phone: masked(masked_phone),
-                  provider_used,
-                  status,
-                  failover_triggered,
-                },
-                ...prev.filter((r) => r.dispatch_id !== dispatch_id),
-              ].slice(0, 20),
-            );
-          } catch (e) {
-            error(e);
-          } finally {
-            B(false);
-          }
-        }}
-      >
-        <div className="tools">
-          <input
-            aria-label="شناسه ارسال"
-            placeholder="شناسه ارسال"
-            dir="ltr"
-            name="id"
-            required
-            pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-          />
-          <input
-            aria-label="X-API-Key"
-            dir="ltr"
-            placeholder="X-API-Key"
-            type="password"
-            name="key"
-            required
-            autoComplete="off"
-          />
-          <button disabled={busy}>استعلام</button>
-        </div>
-      </form>
-      <ErrorBox error={err} />
+      <div className="tools">
+        <select
+          aria-label="برنامه ارسال"
+          value={app}
+          onChange={(e) => select(e.target.value)}
+        >
+          <option value="">همه برنامه‌ها</option>
+          {appsQuery.data?.map((a) => (
+            <option key={a.client_app_id} value={a.client_app_id}>
+              {a.app_key}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="وضعیت ارسال"
+          value={status}
+          onChange={(e) => change(e.target.value)}
+        >
+          <option value="">همه وضعیت‌ها</option>
+          {[
+            "QUEUED",
+            "DISPATCHING",
+            "FAILOVER_ATTEMPTING",
+            "AMBIGUOUS_PENDING_DLR",
+            "ACCEPTED_BY_PROVIDER",
+            "FAILED",
+            "EXPIRED",
+          ].map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </div>
+      <ErrorBox error={appsQuery.error} />
+      <ErrorBox error={logs.error} />
+      {logs.isLoading ? "بارگیری…" : !rows.length ? "ارسالی موجود نیست." : null}
       <div className="scroll">
         <table className="tabular-nums">
           <thead>
@@ -481,7 +486,7 @@ function Inspector() {
                 "ارائه‌دهنده",
                 "مسیر دوم",
                 "بخش",
-                "هزینه (ریال)",
+                "قطعی / برآورد (ریال)",
               ].map((v) => (
                 <th key={v}>{v}</th>
               ))}
@@ -490,11 +495,18 @@ function Inspector() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.dispatch_id}>
-                <td dir="ltr">{r.masked_phone}</td>
+                <td>
+                  <bdi dir="ltr">{masked(r.masked_phone)}</bdi>
+                  <small>
+                    {new Date(r.created_at).toLocaleString("fa-IR")}
+                  </small>
+                </td>
                 <td>
                   <span className="badge">{r.status}</span>
                 </td>
-                <td>{r.provider_used ?? "—"}</td>
+                <td>
+                  <bdi>{r.provider_id ?? "—"}</bdi>
+                </td>
                 <td>
                   {r.failover_triggered ? (
                     <span className="badge warm">بله</span>
@@ -502,8 +514,10 @@ function Inspector() {
                     "خیر"
                   )}
                 </td>
-                <td>—</td>
-                <td>—</td>
+                <td>{r.part_count}</td>
+                <td>
+                  {r.actual_cost_irr ?? "—"} / {r.estimated_cost_irr}
+                </td>
               </tr>
             ))}
           </tbody>

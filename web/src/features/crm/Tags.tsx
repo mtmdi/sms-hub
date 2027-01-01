@@ -1,109 +1,84 @@
 import { useState } from "react";
-import { useSession } from "../../auth/Session";
-type Labels = Record<string, string[]>;
-export function useTags() {
-  const key = "labels:" + useSession().user.admin_user_id;
-  const [tags, set] = useState<Labels>(() =>
-    JSON.parse(sessionStorage.getItem(key) ?? "{}"),
-  );
-  function save(next: Labels) {
-    sessionStorage.setItem(key, JSON.stringify(next));
-    set(next);
-  }
-  function toggle(name: string, id: string) {
-    const ids = tags[name];
-    save({
-      ...tags,
-      [name]: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
-    });
-  }
-  return { tags, save, toggle };
-}
+import { useRows, useWrite } from "../../api/client";
+import { State, ErrorBox } from "../../components/ui";
+
+export type Tag = { tag_id: string; slug: string; label_fa: string };
+export const useTags = () => useRows<Tag>("/tags");
+
 export function Tags() {
-  const { tags, save } = useTags(),
-    [name, set] = useState(""),
-    [old, edit] = useState("");
+  const q = useTags(),
+    [selected, edit] = useState<Tag>();
+  const write = useWrite(() => edit(undefined));
   return (
-    <>
-      <div className="bar">
-        <h1>برچسب‌ها</h1>
-        <span
-          className="badge"
-          title="اتصال به مخاطب از فهرست مخاطبان انجام می‌شود. برچسب‌ها با بسته شدن زبانه پاک می‌شوند."
-        >
-          محلی · فقط همین زبانه
-        </span>
-      </div>
-      <section>
-        <form
-          className="tools"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const next = { ...tags, [name.trim()]: tags[old] ?? [] };
-            if (old) delete next[old];
-            save(next);
-            edit("");
-            set("");
-          }}
-        >
-          <input
-            aria-label="نام برچسب"
-            placeholder="نام برچسب"
-            maxLength={64}
-            value={name}
-            onChange={(e) => set(e.target.value)}
-          />
-          <button
-            className="primary"
-            disabled={!name.trim() || name.trim() in tags}
-          >
-            {old ? "ذخیره" : "افزودن برچسب"}
+    <section>
+      <h1>برچسب‌ها</h1>
+      <form
+        key={selected?.tag_id ?? "new"}
+        className="tools"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const f = new FormData(form);
+          write.mutate(
+            {
+              path: "/tags",
+              method: "POST",
+              body: { slug: f.get("slug"), label_fa: f.get("label_fa") },
+            },
+            {
+              onSuccess: () => {
+                if (!selected) form.reset();
+              },
+            },
+          );
+        }}
+      >
+        <input
+          required
+          aria-label="نام برچسب"
+          placeholder="نام برچسب"
+          name="label_fa"
+          defaultValue={selected?.label_fa}
+          maxLength={120}
+        />
+        <input
+          required
+          aria-label="کد برچسب"
+          placeholder="vip"
+          dir="ltr"
+          name="slug"
+          defaultValue={selected?.slug}
+          readOnly={!!selected}
+          pattern="[a-z0-9][a-z0-9_\-]{0,63}"
+        />
+        <button className="primary" disabled={write.isPending}>
+          {selected ? "ذخیره" : "افزودن برچسب"}
+        </button>
+        {selected && (
+          <button type="button" onClick={() => edit(undefined)}>
+            انصراف
           </button>
-          {old && (
+        )}
+      </form>
+      <ErrorBox error={write.error} />
+      <State q={q} empty={!q.data?.length}>
+        {q.data?.map((t) => (
+          <div className="bar" key={t.tag_id}>
+            <b>{t.label_fa}</b>
+            <bdi>{t.slug}</bdi>
+            <button onClick={() => edit(t)}>ویرایش</button>
             <button
-              type="button"
+              disabled={write.isPending}
               onClick={() => {
-                set("");
-                edit("");
+                if (confirm("برچسب حذف شود؟"))
+                  write.mutate({ method: "DELETE", path: "/tags/" + t.tag_id });
               }}
             >
-              انصراف
+              حذف
             </button>
-          )}
-        </form>
-        {!Object.keys(tags).length && (
-          <div className="empty">هنوز برچسبی نساخته‌اید.</div>
-        )}
-        {Object.entries(tags).map(([label, ids]) => (
-          <div key={label} className="bar">
-            <b>
-              {label} · {ids.length.toLocaleString("fa")}
-            </b>
-            <div className="tools">
-              <button
-                onClick={() => {
-                  set(label);
-                  edit(label);
-                }}
-              >
-                ویرایش
-              </button>
-              <button
-                disabled={!!old}
-                onClick={() => {
-                  if (confirm("برچسب حذف شود؟")) {
-                    const copy = { ...tags };
-                    delete copy[label];
-                    save(copy);
-                  }
-                }}
-              >
-                حذف
-              </button>
-            </div>
           </div>
         ))}
-      </section>
-    </>
+      </State>
+    </section>
   );
 }
