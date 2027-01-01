@@ -321,9 +321,9 @@ function Attribution() {
     { status: "ACTIVE" },
     admin,
   );
-  const campaigns = useRows<Campaign>("/campaigns");
   const [business, filter] = useState(active),
     [selected, select] = useState("");
+  const campaigns = useRows<Campaign>("/campaigns", { business_id: business });
   return (
     <Panel result={campaigns}>
       {(list) => {
@@ -334,7 +334,11 @@ function Attribution() {
           filtered.find((c) => c.campaign_id === selected)?.campaign_id ??
           filtered[0]?.campaign_id;
         const ids = Array.from(
-          new Set(list.flatMap((c) => (c.business_id ? [c.business_id] : []))),
+          new Set([
+            ...(brands.data ?? []).map((b) => b.business_id),
+            ...list.flatMap((c) => (c.business_id ? [c.business_id] : [])),
+            ...(business ? [business] : []),
+          ]),
         );
         return (
           <>

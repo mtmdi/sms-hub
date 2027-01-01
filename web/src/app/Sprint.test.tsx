@@ -156,7 +156,7 @@ it("scopes contact query and confirmed marketing consent", async () => {
   mount(<Contacts />);
   await screen.findByText("نمونه");
   click("لغو تبلیغات");
-  expect(mock.mock.calls[0][0]).toContain("business_id=brand");
+  expect(mock.mock.calls.find(([url]) => url.startsWith("/api/v1/contacts?"))?.[0]).toContain("business_id=brand");
   await waitFor(() =>
     expect(mock).toHaveBeenCalledWith(
       "/api/v1/contacts/c/opt-out",
@@ -252,7 +252,7 @@ it("submits Gregorian contact without age and a typed numeric custom field", asy
       expect.objectContaining({ method: "POST" }),
     ),
   );
-  const body = JSON.parse(String(mock.mock.calls[1][1].body));
+  const body = JSON.parse(String(mock.mock.calls.find(([path, opts]) => path === "/api/v1/contacts" && opts.method === "POST")?.[1].body));
   expect(body).toMatchObject({
     birth_date: "1991-08-12",
     birth_year: 1991,

@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { MessageSquareText, ArrowLeft } from "lucide-react";
-import { api, sessionKey } from "../api/client";
+import { api, sessionKey, bindRefresh } from "../api/client";
 import { ErrorBox, State } from "../components/ui";
 type User = {
   admin_user_id: string;
@@ -39,6 +39,8 @@ export function Session({ children }: { children: ReactNode }) {
   const [signed, set] = useState(() => !!sessionStorage.getItem(sessionKey));
   function logout() {
     sessionStorage.removeItem(sessionKey);
+    bindRefresh(false);
+    document.cookie = "__Host-admin_csrf=; Max-Age=0; Secure; SameSite=Strict; Path=/";
     client.clear();
     set(false);
   }
@@ -62,7 +64,8 @@ export function Session({ children }: { children: ReactNode }) {
           Object.fromEntries(f),
         )
       ).access_token,
-    onSuccess: (jwt) => {
+    onSuccess: (jwt, form) => {
+      bindRefresh(!form.has("jwt"));
       sessionStorage.setItem(sessionKey, jwt);
       set(true);
     },

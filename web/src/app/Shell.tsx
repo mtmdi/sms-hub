@@ -36,10 +36,11 @@ export function Shell({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.theme = dark ? "dark" : "light";
   }, [dark]);
+  const canRead = admin || segments || user.roles.some((r) => ["ANALYST", "ANALYST_VIEWER"].includes(r));
   const businesses = useRows<{ name_fa: string; business_id: string }>(
     "/businesses",
     { status: "ACTIVE" },
-    admin,
+    canRead,
   );
   const links = [
     ["businesses", "کسب‌وکارها", Building2, admin],
@@ -96,7 +97,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button className="menu" aria-label="منو" onClick={() => nav(!open)}>
             <Menu />
           </button>
-          {admin ? (
+          {canRead ? (
             <select
               aria-label="کسب‌وکار فعال"
               value={id}

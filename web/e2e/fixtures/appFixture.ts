@@ -17,6 +17,8 @@ export const test = base.extend<{
       const issues: string[] = [];
       const inspections: Promise<void>[] = [];
       function inspect(value: string) {
+        if (live && process.env.PLAYWRIGHT_LIVE_TOKEN && value.includes(process.env.PLAYWRIGHT_LIVE_TOKEN))
+          issues.push("live credential in console");
         value = value.replace(/[۰-۹٠-٩]/g, (c) => String(c.charCodeAt(0) & 15));
         if (
           [phone, phone.slice(3), jwt, secret].some((s) => value.includes(s)) ||
@@ -76,6 +78,10 @@ export const test = base.extend<{
         const url = new URL(route.request().url());
         if (url.origin !== origin) {
           issues.push("external request");
+          return route.abort();
+        }
+        if (live && !["GET", "HEAD"].includes(route.request().method())) {
+          issues.push("unexpected write in live smoke");
           return route.abort();
         }
         if (!live && url.pathname.startsWith("/api/v1/")) return serve(route);

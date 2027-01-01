@@ -13,7 +13,7 @@ import {
 import { useBusiness } from "../../app/Shell";
 import { Drawer, State, ErrorBox, Options, Pager } from "../../components/ui";
 import { Custom, split, useAttributes } from "./Attributes";
-import { cities, provinces } from "./geo";
+import { useGeo } from "./geo";
 import { useTags } from "./Tags";
 type Contact = Version & {
   contact_id: string;
@@ -72,8 +72,10 @@ function Geo({
   c: string;
   change: (p: string, c: string) => void;
 }) {
+  const { provinces, cities, message } = useGeo(p);
   return (
     <>
+      {message && <small role="status">{message}</small>}
       <select
         aria-label="استان"
         value={p}
@@ -292,6 +294,7 @@ export function Contacts() {
   });
   const write = useWrite();
   const rows = q.data?.data;
+  const { cities } = useGeo();
   const add = (
     <button className="primary" onClick={() => edit(null)}>
       <Plus />

@@ -221,6 +221,10 @@ export function fixtures() {
             roles: [state.role],
             is_active: true,
           });
+        case "/geo/provinces":
+          return send({ data: [{ province_id: 28, name_fa: "تهران" }] });
+        case "/geo/cities":
+          return send({ data: [{ province_id: 28, city_id: 2801, name_fa: "تهران" }] });
         case "/businesses":
           return items(brands);
         case "/businesses/" + uid(50):
