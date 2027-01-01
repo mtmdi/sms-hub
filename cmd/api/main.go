@@ -122,7 +122,7 @@ func main() {
 	})
 
 	bearerMW := auth.BearerAuthMiddleware([]byte(cfg.AdminJWTSecret), time.Now)
-	auth.RegisterSessions(router, []byte(cfg.AdminJWTSecret), os.Getenv("OIDC_REDIRECT_URI"), auth.ConfiguredOIDC(), auth.ActiveAdmin(pool))
+	auth.RegisterSessions(router, []byte(cfg.AdminJWTSecret), os.Getenv("OIDC_REDIRECT_URI"), auth.ConfiguredOIDC(), auth.ActiveAdmin(pool), auth.NewRedisRefreshStore(redisOTP))
 	crm.RegisterGeo(router, sqlcgen.New(pool), bearerMW)
 	router.With(bearerMW).Get("/api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := auth.AdminFromContext(r.Context())

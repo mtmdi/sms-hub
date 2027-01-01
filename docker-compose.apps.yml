@@ -218,4 +218,5 @@ services:
     depends_on:
       - api
     networks:
+      - dmz_net
       - core_internal
