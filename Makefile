@@ -145,3 +145,12 @@ build-web:
 
 verify-phase1b:
 	DOCKER="$(DOCKER)" PYTHON="$(PYTHON)" RUBY="$(RUBY)" NPM="$(NPM)" GO="$(GO)" SQLC="$(SQLC)" ./scripts/verify-phase1b.sh
+
+.PHONY: test-e2e-web test-e2e-live
+test-e2e-web: build-web
+	cd web && "$(NPM)" exec --offline -- tsc --noEmit --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --strict playwright.config.ts e2e/*.ts
+	PLAYWRIGHT_LIVE=0 "$(NPM)" --prefix web run test:e2e
+
+test-e2e-live:
+	@test -n "$(PLAYWRIGHT_BASE_URL)" || { echo "Set PLAYWRIGHT_BASE_URL to the approved Phase 8 origin"; exit 1; }
+	PLAYWRIGHT_LIVE=1 PLAYWRIGHT_BASE_URL="$(PLAYWRIGHT_BASE_URL)" "$(NPM)" --prefix web run test:e2e

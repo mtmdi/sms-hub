@@ -70,3 +70,11 @@ Before designing, writing specs, reviewing architecture, or writing code, load t
 - At the end of every work cycle, before opening or finalizing a PR, append one factual, English-only entry at the bottom. Cite exact commit SHAs, repository-relative file paths, verified PR numbers where available, and command outputs or exit results relevant to the handoff.
 - Preserve earlier entries. Correct factual errors only, with `[CORRECTION <YYYY-MM-DD>]`, the corrected evidence, and the historical context.
 - On a scoped branch, record the implementation commit SHAs already available. If the PR exists, include its number and mark it `PR: pending merge`. If it has yet to be created, record the branch and mark PR creation pending. Append the verified merge SHA in the next cycle after Supervisor-approved merge.
+
+## Mandatory Playwright gate for UI and full-stack changes
+
+Every UI or full-stack PR must pass `make test-e2e-web` locally and the **Playwright E2E & RTL QA** job before merge. Install locked dependencies with `npm ci` in `web/` and install Chromium with `npx playwright install --with-deps chromium`. Keep Vitest and the existing verification gates. Extend `web/e2e/` with deterministic synthetic fixtures and browser coverage for each changed workflow.
+
+Test the production preview without external requests. Check Persian RTL, LTR phone and host fields, persisted light and dark themes, and document overflow at 1440x900, 1024x768 and 390x844. Fail on uncaught exceptions, application console errors, unexpected network failures, or PII, JWT or API key output. Never commit reports, traces, screenshots or real user data. Only failed offline CI runs may upload the report.
+
+For authorized Phase 8 full-stack smoke only, provide an approved `PLAYWRIGHT_BASE_URL` and run `make test-e2e-live`. This selects read-only `@live-smoke` cases without mocks, preview server or diagnostic captures. Record offline and live results separately in the verification report.
