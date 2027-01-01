@@ -35,6 +35,7 @@ var (
 
 // ClientApp represents an internal organizational application using the OTP Gateway.
 type ClientApp struct {
+	BusinessID             *string   `json:"business_id"`
 	ClientAppID            string    `json:"client_app_id"`
 	AppKey                 string    `json:"app_key"`
 	APIKeyHash             []byte    `json:"-"`
@@ -162,7 +163,7 @@ type Repository interface {
 	CreateClientApp(ctx context.Context, app ClientApp) (ClientApp, error)
 	GetClientAppByID(ctx context.Context, clientAppID string) (ClientApp, error)
 	GetClientAppByAPIKeyHash(ctx context.Context, digest []byte, keyID string) (ClientApp, error)
-	ListClientApps(ctx context.Context, activeFilter *bool, limit int) ([]ClientApp, error)
+	ListClientApps(ctx context.Context, activeFilter *bool, business *string, limit int) ([]ClientApp, error)
 	UpdateClientAppWithETag(ctx context.Context, clientAppID string, expectedUpdatedAt time.Time, patch ClientAppPatch) (ClientApp, error)
 
 	CreateTemplate(ctx context.Context, tpl Template) (Template, error)
@@ -182,6 +183,7 @@ type Repository interface {
 
 // ClientAppPatch holds optional PATCH fields for otp_client_apps.
 type ClientAppPatch struct {
+	BusinessID             *string `json:"business_id"`
 	Scopes                 []string
 	RPSLimit               *int
 	PhoneCooldownSeconds   *int
@@ -278,11 +280,14 @@ func (r *MemoryRepository) GetClientAppByAPIKeyHash(_ context.Context, digest []
 	return ClientApp{}, ErrClientAppNotFound
 }
 
-func (r *MemoryRepository) ListClientApps(_ context.Context, activeFilter *bool, limit int) ([]ClientApp, error) {
+func (r *MemoryRepository) ListClientApps(_ context.Context, activeFilter *bool, business *string, limit int) ([]ClientApp, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]ClientApp, 0, len(r.apps))
 	for _, app := range r.apps {
+		if business != nil && (app.BusinessID == nil || *app.BusinessID != *business) {
+			continue
+		}
 		if activeFilter != nil && app.IsActive != *activeFilter {
 			continue
 		}
@@ -304,6 +309,9 @@ func (r *MemoryRepository) UpdateClientAppWithETag(_ context.Context, clientAppI
 	}
 	if app.UpdatedAt.UnixNano() != expectedUpdatedAt.UnixNano() {
 		return ClientApp{}, ErrETagMismatch
+	}
+	if patch.BusinessID != nil {
+		app.BusinessID = patch.BusinessID
 	}
 	if len(patch.Scopes) > 0 {
 		app.Scopes = append([]string(nil), patch.Scopes...)

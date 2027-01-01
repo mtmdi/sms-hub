@@ -641,7 +641,7 @@ func (s *Service) CreateProviderTariff(ctx context.Context, actor Actor, idempot
 }
 
 // GetCostReport implements API-SMS-05.
-func (s *Service) GetCostReport(ctx context.Context, actor Actor, from, to time.Time, trafficType, campaignID, clientAppID, providerID *string) (CostReport, error) {
+func (s *Service) GetCostReport(ctx context.Context, actor Actor, from, to time.Time, trafficType, campaignID, clientAppID, providerID, businessID *string) (CostReport, error) {
 	if !from.Before(to) || to.Sub(from) > 366*24*time.Hour {
 		return CostReport{}, newFault("ERR-SMS-004", "from must precede to with maximum range 366 days")
 	}
@@ -665,7 +665,7 @@ func (s *Service) GetCostReport(ctx context.Context, actor Actor, from, to time.
 		cmpOnly := "CAMPAIGN"
 		trafficType = &cmpOnly
 	}
-	return s.repo.GetCostReport(ctx, from, to, trafficType, campaignID, clientAppID, providerID)
+	return s.repo.GetCostReport(ctx, from, to, trafficType, campaignID, clientAppID, providerID, businessID)
 }
 
 func redactOverrideReason(actor Actor, c Campaign) Campaign {

@@ -41,6 +41,14 @@ security:
 
 components:
   securitySchemes:
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-admin_refresh
+    csrfCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-admin_csrf
     bearerAuth:
       type: http
       scheme: bearer
@@ -1568,6 +1576,15 @@ components:
         - total_parts
         - ledger_entry_count
       properties:
+        daily:
+          type: array
+          items:
+            type: object
+            required: [day, parts, cost_irr]
+            properties:
+              day: {type: string, format: date}
+              parts: {type: integer}
+              cost_irr: {type: integer}
         business_id: {type: [string, "null"], format: uuid}
         gsm7_parts: {type: integer, format: int64}
         gsm7_cost_irr: {type: integer, format: int64}
@@ -2520,7 +2537,7 @@ paths:
     post:
       operationId: "API-AUTH-04"
       summary: "Revoke refresh cookie with same origin and CSRF"
-      security: [{"bearerAuth":[]}]
+      security: [{"refreshCookie":[],"csrfCookie":[]}]
       parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/IdempotencyKey"},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}},{"name":"Origin","in":"header","required":true,"schema":{"type":"string"}}]
       responses: {"204":{"description":"Success"},"default":{"$ref":"#/components/responses/ProblemResponse"}}
   /api/v1/tags:
@@ -2661,7 +2678,7 @@ paths:
     post:
       operationId: API-AUTH-02
       tags: [Auth]
-      security: []
+      security: [{refreshCookie: [], csrfCookie: []}]
       summary: "Rotate refresh and CSRF session tokens"
       parameters:
         - $ref: "#/components/parameters/XRequestId"
@@ -3646,6 +3663,7 @@ paths:
         - bearerAuth: []
       summary: "List OTP client applications"
       parameters:
+        - {name: business_id, in: query, schema: {type: string, format: uuid}}
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"

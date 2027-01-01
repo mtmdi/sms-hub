@@ -57,7 +57,7 @@ type request struct {
 
 func RegisterRoutes(r chi.Router, s Service, key []byte, bearer func(http.Handler) http.Handler) {
 	a := &api{s: s, key: key}
-	for i, route := range []string{"POST templates", "GET templates", "PATCH templates/{template_id}", "POST batches", "GET batches/{batch_id}", "GET batches/{batch_id}/staged-contacts", "GET batches/{batch_id}/images/{source_image_id}", "PATCH batches/{batch_id}/staged-contacts/{staged_row_id}", "POST batches/{batch_id}/commit"} {
+	for i, route := range []string{"POST templates", "GET templates", "PATCH templates/{template_id}", "POST batches", "GET batches/{batch_id}", "GET batches/{batch_id}/staged-contacts", "GET batches/{batch_id}/images/{source_image_id}", "PATCH batches/{batch_id}/staged-contacts/{staged_row_id}", "POST batches/{batch_id}/commit", "GET batches", "POST batches/{batch_id}/cancel"} {
 		op := i + 1
 		method, path, _ := strings.Cut(route, " ")
 		roles := []string{"PLATFORM_ADMIN", "CRM_OCR_OPERATOR"}
@@ -131,7 +131,7 @@ func (a *api) handle(w http.ResponseWriter, r *http.Request, op int) {
 	}
 	var e error
 	q.params, e = url.ParseQuery(r.URL.RawQuery)
-	if e != nil || len(q.params) > 0 && op != 2 && op != 6 {
+	if e != nil || len(q.params) > 0 && op != 2 && op != 6 && op != 10 {
 		fail(w, r, bad)
 		return
 	}
@@ -140,7 +140,7 @@ func (a *api) handle(w http.ResponseWriter, r *http.Request, op int) {
 			fail(w, r, bad)
 			return
 		}
-		if (op == 3 || op == 8 || op == 9) && q.match == "" {
+		if (op == 3 || op == 8 || op == 9 || op == 11) && q.match == "" {
 			fail(w, r, problem("ERR-SYS-007"))
 			return
 		}
@@ -151,7 +151,7 @@ func (a *api) handle(w http.ResponseWriter, r *http.Request, op int) {
 				fail(w, r, e)
 				return
 			}
-		} else {
+		} else if op != 11 {
 			if strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]) != "application/json" {
 				fail(w, r, problem("ERR-SYS-005"))
 				return
@@ -191,6 +191,10 @@ func (a *api) handle(w http.ResponseWriter, r *http.Request, op int) {
 				return problem("ERR-SYS-002")
 			}
 			switch op {
+			case 11:
+				q.batch = id
+				out, e = batchReply(q, 202)
+				return e
 			case 1, 3:
 				return templateReply(q, id, &out)
 			case 8:
@@ -218,6 +222,26 @@ func (a *api) handle(w http.ResponseWriter, r *http.Request, op int) {
 	if e != nil {
 		fail(w, r, e)
 		return
+	}
+	if op == 11 {
+		// Terminal decision and durable purge marker commit before object deletion.
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(q.ctx), 10*time.Second)
+		defer stop()
+		for i := 0; i < 10; i++ {
+			err := pgx.BeginFunc(cleanup, a.s.Pool, func(tx pgx.Tx) error { return a.s.purgeBatch(cleanup, tx, q.batch) })
+			if err != nil {
+				break
+			}
+		}
+		if updated, err := db.New(a.s.Pool).OCRBatch(q.ctx, q.batch); err == nil {
+			out.body = updated
+			var stamp struct {
+				At time.Time `json:"updated_at"`
+			}
+			if json.Unmarshal(updated, &stamp) == nil {
+				out.tag = httpx.StrongETag(q.batch, stamp.At)
+			}
+		}
 	}
 	if out.tag != "" {
 		h.Set("ETag", out.tag)
@@ -362,7 +386,7 @@ func (a *api) execute(q request) (response, error) {
 	switch q.op {
 	case 1, 3:
 		return templates(q)
-	case 2:
+	case 2, 10:
 		return a.list(q)
 	case 4:
 		return a.create(q)
@@ -411,8 +435,20 @@ func (a *api) execute(q request) (response, error) {
 		}
 		return response{mime: mime, body: b}, nil
 	}
+	if q.op == 11 && (lock.Status == "COMPLETED" || lock.Status == "COMMITTING") {
+		return response{}, conflict
+	}
 	if q.match != httpx.StrongETag(q.batch, lock.UpdatedAt) {
 		return response{}, stale
+	}
+	if q.op == 11 {
+		if len(q.data) != 0 {
+			return response{}, bad
+		}
+		if e := terminal(q.ctx, q.tx, q.batch, "CANCELLED", "OPERATOR_CANCELLED"); e != nil {
+			return response{}, e
+		}
+		return batchReply(q, 202)
 	}
 	if lock.Status != "READY_FOR_REVIEW" || q.data["review_revision"] != float64(lock.ReviewRevision) {
 		return response{}, conflict
@@ -629,6 +665,9 @@ func (a *api) list(q request) (response, error) {
 	v := q.params
 	limit := 20
 	for k, x := range v {
+		if q.op == 10 && k != "limit" && k != "cursor" {
+			return response{}, bad
+		}
 		if len(x) != 1 || x[0] == "" {
 			return response{}, bad
 		}
@@ -657,7 +696,7 @@ func (a *api) list(q request) (response, error) {
 	}
 	token := v.Get("cursor")
 	v.Del("cursor")
-	scope := q.actor + q.batch + v.Encode()
+	scope := strconv.Itoa(q.op) + ":" + q.actor + q.batch + v.Encode()
 	after := "00000000-0000-0000-0000-000000000000"
 	if token != "" {
 		b, e := base64.RawURLEncoding.DecodeString(token)
@@ -669,7 +708,10 @@ func (a *api) list(q request) (response, error) {
 	var rows pgx.Rows
 	var e error
 	id := "template_id"
-	if q.op == 2 {
+	if q.op == 10 {
+		id = "batch_id"
+		rows, e = q.tx.Query(q.ctx, `SELECT jsonb_build_object('batch_id',import_batch_id,'status',status,'source_image_count',source_image_count,'staged_row_count',staged_row_count,'approved_row_count',approved_row_count,'purged_at',purged_at,'created_at',created_at) FROM import_batches WHERE import_batch_id>$1 AND ($2 OR uploaded_by=$3) ORDER BY import_batch_id LIMIT $4`, after, q.admin, q.actor, limit+1)
+	} else if q.op == 2 {
 		rows, e = q.tx.Query(q.ctx, `SELECT to_jsonb(t)-'created_by' FROM ocr_table_templates t WHERE template_id>$1 AND ($2::text='' OR template_key=$2) AND (NOT $3 OR retired_at IS NULL) ORDER BY template_id LIMIT $4`, after, v.Get("template_key"), v.Get("active_only") != "false", limit+1)
 	} else {
 		id = "staged_contact_id"
@@ -682,7 +724,7 @@ func (a *api) list(q request) (response, error) {
 	data := []object{}
 	for rows.Next() {
 		var m, old object
-		if q.op == 2 {
+		if q.op == 2 || q.op == 10 {
 			e = rows.Scan(&m)
 		} else {
 			e = rows.Scan(&m, &old)

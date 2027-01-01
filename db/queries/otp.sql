@@ -101,6 +101,7 @@ SELECT
     updated_at
 FROM public.otp_client_apps
 WHERE (sqlc.narg(is_active)::boolean IS NULL OR is_active = sqlc.narg(is_active))
+  AND (sqlc.narg(business_id)::uuid IS NULL OR business_id = sqlc.narg(business_id))
 ORDER BY created_at DESC, client_app_id DESC
 LIMIT sqlc.arg(limit_count);
 
@@ -465,18 +466,18 @@ RETURNING lane, outbox_id, created_at;
 -- name: AdminDispatchHistory :many
 SELECT jsonb_build_object('dispatch_id',d.dispatch_id,'client_app_id',d.client_app_id,
 'business_id',a.business_id,'created_at',d.created_at,'status',d.status,
-'masked_phone','+989***'||right(d.phone_e164,4),'provider_id',coalesce(coalesce(d.final_provider_id,d.primary_provider_id),d.primary_provider_id),
+'masked_phone','+989***'||right(d.phone_e164,4),'provider_id',coalesce(d.final_provider_id,d.primary_provider_id),
 'failover_triggered',d.failover_triggered,'part_count',cost.parts,
 'estimated_cost_irr',cost.estimate,'actual_cost_irr',cost.actual)::jsonb AS body
 FROM public.otp_dispatches d JOIN public.otp_client_apps a USING(client_app_id)
 JOIN LATERAL (
  SELECT coalesce(sum(l.part_count) FILTER(WHERE l.entry_type='ESTIMATE'),0) parts,
  coalesce(sum(l.estimated_cost_irr) FILTER(WHERE l.entry_type='ESTIMATE'),0) estimate,
- CASE WHEN count(l.final_billed_cost_irr)>0 THEN sum(CASE WHEN l.entry_type='ESTIMATE' THEN l.estimated_cost_irr ELSE l.billed_delta_irr END) END actual
+ CASE WHEN count(l.final_billed_cost_irr)>0 THEN sum(CASE WHEN l.entry_type='ESTIMATE' THEN l.estimated_cost_irr WHEN l.entry_type='REFUND' THEN -abs(l.billed_delta_irr) ELSE l.billed_delta_irr END) END actual
  FROM public.sms_cost_ledger l WHERE l.reference_dispatch_id=d.dispatch_id AND l.client_app_id=d.client_app_id
 ) cost ON true
 WHERE (d.created_at,d.dispatch_id)<(@before_at::timestamptz,@before_id::uuid)
 AND (sqlc.narg(app)::uuid IS NULL OR d.client_app_id=sqlc.narg(app))
 AND (sqlc.narg(business)::uuid IS NULL OR a.business_id=sqlc.narg(business))
-AND (@state::text='' OR d.status::text=@state)
+AND (@state::text='' OR d.status::text=sqlc.arg(state)::text)
 ORDER BY d.created_at DESC,d.dispatch_id DESC LIMIT @page_size::int;

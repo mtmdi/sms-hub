@@ -30,6 +30,7 @@ func RegisterAdminOTPRoutes(r chi.Router, svc *Service, bearerAuth func(http.Han
 		r.Use(auth.RequireRoles(auth.RolePlatformAdmin))
 
 		r.Post("/api/v1/otp/client-apps", handleCreateClientApp(svc))
+		r.Get("/api/v1/otp/dispatches", svc.history)
 		r.Get("/api/v1/otp/client-apps", handleListClientApps(svc))
 		r.Get("/api/v1/otp/client-apps/{client_app_id}", handleGetClientApp(svc))
 		r.Patch("/api/v1/otp/client-apps/{client_app_id}", handlePatchClientApp(svc))
@@ -126,7 +127,15 @@ func handleCreateClientApp(svc *Service) http.HandlerFunc {
 func handleListClientApps(svc *Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		traceID := r.Header.Get("X-Request-Id")
-		apps, err := svc.ListClientApps(r.Context(), nil, 100)
+		var business *string
+		if biz := r.URL.Query().Get("business_id"); r.URL.Query().Has("business_id") {
+			if !httpx.IsUUID(biz) || len(r.URL.Query()["business_id"]) != 1 {
+				invalidFilters(w, r)
+				return
+			}
+			business = &biz
+		}
+		apps, err := svc.ListClientApps(r.Context(), nil, business, 100)
 		if err != nil {
 			writeOTPProblem(w, r, err, traceID)
 			return

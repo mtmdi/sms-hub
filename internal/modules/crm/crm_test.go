@@ -77,7 +77,7 @@ func TestASTLimitsAndBinding(t *testing.T) {
 	if e != nil || strings.Contains(c.WhereSQL, attack) || len(c.Args) == 0 {
 		t.Fatal("unsafe predicate", e)
 	}
-	for _, v := range []any{object{"predicate": "has_tag", "slug": "vip"}, object{"field": "gender", "operator": "BETWEEN", "value": []any{1, 2}}, object{"field": "gender", "operator": "EQ", "value": "bogus"}} {
+	for _, v := range []any{object{"predicate": "has_tag", "slug": "bad slug"}, object{"field": "gender", "operator": "BETWEEN", "value": []any{1, 2}}, object{"field": "gender", "operator": "EQ", "value": "bogus"}} {
 		if _, e = compile(v, reg, time.Now()); e != badAST {
 			t.Fatal(v)
 		}
@@ -192,7 +192,7 @@ func TestRedactedDatabaseError(t *testing.T) {
 }
 
 func TestRouteMatrixAndRateWindow(t *testing.T) {
-	if len(routes) != 12 {
+	if len(routes) != 16 {
 		t.Fatal("CRM route count")
 	}
 	seen := map[string]bool{}
@@ -253,6 +253,22 @@ func TestConcurrentCursors(t *testing.T) {
 	for i := 0; i < 32; i++ {
 		if !<-done {
 			t.Fatal("concurrent cursor")
+		}
+	}
+}
+
+func TestServerSearchAndTags(t *testing.T) {
+	if normalizedQuery("  كيان ۱۲ ") != "کیان 12" {
+		t.Fatal("search normalization")
+	}
+	for _, tc := range []struct{ kind, method, body string }{
+		{"contact_tags", "PUT", `{"tag_ids":[]}`}, {"tags", "POST", `{"slug":"vip","label_fa":"ویژه"}`}, {"tags", "DELETE", ""},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1/tags", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "12345678-1234-4234-8234-123456789012")
+		if _, e := parseRequest(req, endpoint{tc.method, "", tc.kind, operators}, uuid()); e != nil {
+			t.Fatal(tc.method, e)
 		}
 	}
 }

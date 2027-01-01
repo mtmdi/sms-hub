@@ -48,6 +48,7 @@ type Querier interface {
 	CRMLockTagID(ctx context.Context, tagID string) (string, error)
 	CRMMarker(ctx context.Context, operationKey []byte) (json.RawMessage, error)
 	CRMReceipt(ctx context.Context, arg CRMReceiptParams) (json.RawMessage, error)
+	CRMRefreshContactVersion(ctx context.Context, contactID string) (int64, error)
 	CRMRegistry(ctx context.Context) ([]CustomAttributeDefinition, error)
 	CRMReserve(ctx context.Context, lockKey int64) (bool, error)
 	CRMSegment(ctx context.Context, segmentID string) (json.RawMessage, error)

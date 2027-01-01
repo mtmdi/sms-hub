@@ -19,57 +19,57 @@ import (
 // CampaignPatch carries validated fields for UpdateCampaign.
 type CampaignPatch struct {
 	BusinessID, ShortDomainID *string
-	Name                   *string
-	SegmentID              *string
-	MessageTemplate        *string
-	LandingURL             *string
-	SetLandingURL          bool
-	UtmConfig              *UtmConfig
-	ExcludeKnownBlacklisted *bool
-	OverrideFrequencyCap   *bool
-	OverrideReason         *string
-	SetOverrideReason      bool
-	AttachOpaqueClickToken *bool
-	ProviderID             *string
-	LineID                 *string
-	SetRoute               bool
-	QuietStartLocal        *string
-	QuietEndLocal          *string
-	BudgetCapIRR           *int64
-	ScheduledAt            *time.Time
-	NextRunAt              *time.Time
-	SetNextRunAt           bool
-	NewStatus              string
-	ClearApproval          bool
-	Now                    time.Time
+	Name                      *string
+	SegmentID                 *string
+	MessageTemplate           *string
+	LandingURL                *string
+	SetLandingURL             bool
+	UtmConfig                 *UtmConfig
+	ExcludeKnownBlacklisted   *bool
+	OverrideFrequencyCap      *bool
+	OverrideReason            *string
+	SetOverrideReason         bool
+	AttachOpaqueClickToken    *bool
+	ProviderID                *string
+	LineID                    *string
+	SetRoute                  bool
+	QuietStartLocal           *string
+	QuietEndLocal             *string
+	BudgetCapIRR              *int64
+	ScheduledAt               *time.Time
+	NextRunAt                 *time.Time
+	SetNextRunAt              bool
+	NewStatus                 string
+	ClearApproval             bool
+	Now                       time.Time
 }
 
 // PrepareSnapshotParams configures atomic audience & link materialization.
 type PrepareSnapshotParams struct {
-	CampaignID         string
-	ExpectedVersion    int64
-	ShortLinkBaseURL   string
-	AEADKey            []byte
-	Registry           filterast.MapRegistry
-	Parsed             ParsedTemplate
-	Now                time.Time
-	IdempotencyKey     string
-	ActorID            string
-	WalletFreshness    time.Duration
+	CampaignID       string
+	ExpectedVersion  int64
+	ShortLinkBaseURL string
+	AEADKey          []byte
+	Registry         filterast.MapRegistry
+	Parsed           ParsedTemplate
+	Now              time.Time
+	IdempotencyKey   string
+	ActorID          string
+	WalletFreshness  time.Duration
 }
 
 // ApproveLaunchParams configures atomic approval + launch guardrails.
 type ApproveLaunchParams struct {
-	CampaignID                 string
-	ExpectedVersion            int64
-	SnapshotRevision           int
+	CampaignID                  string
+	ExpectedVersion             int64
+	SnapshotRevision            int
 	AcknowledgeBlacklistWarning bool
-	ActorID                    string
-	IdempotencyKey             string
-	WalletBalanceIRR           int64
-	WalletObservedAt           time.Time
-	ApprovalMode               string
-	Now                        time.Time
+	ActorID                     string
+	IdempotencyKey              string
+	WalletBalanceIRR            int64
+	WalletObservedAt            time.Time
+	ApprovalMode                string
+	Now                         time.Time
 }
 
 // WebhookConfig holds verified webhook secret and allowlisted IP CIDRs/IPs.
@@ -107,18 +107,18 @@ type OutboxItem struct {
 
 // DLRReconcileInput carries a normalized DLR callback or poller outcome.
 type DLRReconcileInput struct {
-	ProviderID          string
-	ProviderCode        ports.ProviderCode
-	IngestSource        string // "WEBHOOK" | "POLL"
-	ProviderEventID     *string
-	ProviderMessageID   *string
-	LocalID             *string
-	ProviderStatusCode  string
-	NormalizedStatus    string
-	ProviderReportedAt  *time.Time
-	ObservedAt          time.Time
-	FinalBilledCostIRR  *int64
-	ProviderFactRef     *string
+	ProviderID         string
+	ProviderCode       ports.ProviderCode
+	IngestSource       string // "WEBHOOK" | "POLL"
+	ProviderEventID    *string
+	ProviderMessageID  *string
+	LocalID            *string
+	ProviderStatusCode string
+	NormalizedStatus   string
+	ProviderReportedAt *time.Time
+	ObservedAt         time.Time
+	FinalBilledCostIRR *int64
+	ProviderFactRef    *string
 }
 
 // DueDLRAttempt represents a campaign attempt eligible for periodic DLR polling.
@@ -147,7 +147,7 @@ type Repository interface {
 	GetProviderBalance(ctx context.Context, providerID string) (ProviderAccount, ProviderBalance, error)
 	UpdateProviderWallet(ctx context.Context, providerID string, balanceIRR int64, observedAt time.Time) error
 	CreateProviderTariff(ctx context.Context, req CreateProviderTariffRequest, idempotencyKey, actorID string, now time.Time) (ProviderTariff, bool, error)
-	GetCostReport(ctx context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID *string) (CostReport, error)
+	GetCostReport(ctx context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID, businessID *string) (CostReport, error)
 
 	CreateCampaign(ctx context.Context, c Campaign, idempotencyKey string) (Campaign, bool, error)
 	GetCampaign(ctx context.Context, campaignID string) (Campaign, error)
@@ -176,18 +176,18 @@ type Repository interface {
 
 // MemoryContact stores contact test fixtures for MemoryRepository.
 type MemoryContact struct {
-	ContactID           string
-	PhoneE164           string
-	FirstName           *string
-	LastName            *string
-	Gender              string
-	ProvinceName        string
-	CityName            string
-	AgeBucket           string
-	OptOutMarketing     bool
-	TelecomBlacklisted  bool
-	BlacklistedAt       *time.Time
-	CustomAttributes    map[string]any
+	ContactID          string
+	PhoneE164          string
+	FirstName          *string
+	LastName           *string
+	Gender             string
+	ProvinceName       string
+	CityName           string
+	AgeBucket          string
+	OptOutMarketing    bool
+	TelecomBlacklisted bool
+	BlacklistedAt      *time.Time
+	CustomAttributes   map[string]any
 }
 
 type memoryRecipient struct {
@@ -278,27 +278,28 @@ type memoryDLREvent struct {
 
 // MemoryRepository is a thread-safe in-memory Repository implementing full Phase 5A semantics for race tests.
 type MemoryRepository struct {
-	mu               sync.Mutex
-	Registry         filterast.MapRegistry
-	Segments         map[string][]MemoryContact
-	SegmentVersions  map[string]int64
-	TrackingDomains  map[string]bool
-	Providers        map[string]ProviderAccount
-	WebhookSecrets   map[string]WebhookConfig
-	Tariffs          []ProviderTariff
-	Campaigns        map[string]Campaign
-	Warnings         map[string]*BlacklistWarning
-	Recipients       map[string]*memoryRecipient
-	ShortLinks       map[string]*memoryShortLink
-	EdgeShortLinks   map[string]bool
-	Attempts         map[string]*memoryAttempt
-	Ledger           []memoryLedgerEntry
-	DLREvents        map[string]memoryDLREvent
-	Contacts         map[string]*MemoryContact
-	Idempotency      map[string][]byte
-	Outbox           map[string]OutboxItem
-	PublishedOutbox  map[string]bool
-	InjectLedgerErr  error
+	AppBusinesses   map[string]string
+	mu              sync.Mutex
+	Registry        filterast.MapRegistry
+	Segments        map[string][]MemoryContact
+	SegmentVersions map[string]int64
+	TrackingDomains map[string]bool
+	Providers       map[string]ProviderAccount
+	WebhookSecrets  map[string]WebhookConfig
+	Tariffs         []ProviderTariff
+	Campaigns       map[string]Campaign
+	Warnings        map[string]*BlacklistWarning
+	Recipients      map[string]*memoryRecipient
+	ShortLinks      map[string]*memoryShortLink
+	EdgeShortLinks  map[string]bool
+	Attempts        map[string]*memoryAttempt
+	Ledger          []memoryLedgerEntry
+	DLREvents       map[string]memoryDLREvent
+	Contacts        map[string]*MemoryContact
+	Idempotency     map[string][]byte
+	Outbox          map[string]OutboxItem
+	PublishedOutbox map[string]bool
+	InjectLedgerErr error
 }
 
 // NewMemoryRepository initializes an empty MemoryRepository.
@@ -508,10 +509,17 @@ func (m *MemoryRepository) CreateProviderTariff(_ context.Context, req CreatePro
 	return row, false, nil
 }
 
-func (m *MemoryRepository) GetCostReport(_ context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID *string) (CostReport, error) {
+func (m *MemoryRepository) GetCostReport(_ context.Context, from, to time.Time, trafficType, campaignID, clientAppID, providerID, businessID *string) (CostReport, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	rep := CostReport{
+	type day struct {
+		Date  string `json:"day"`
+		Parts int64  `json:"parts"`
+		Cost  int64  `json:"cost_irr"`
+	}
+	daily := map[string]*day{}
+	loc, _ := time.LoadLocation("Asia/Tehran")
+	rep := CostReport{BusinessID: businessID,
 		From:        from,
 		To:          to,
 		TrafficType: trafficType,
@@ -535,6 +543,38 @@ func (m *MemoryRepository) GetCostReport(_ context.Context, from, to time.Time, 
 		if providerID != nil && e.ProviderID != *providerID {
 			continue
 		}
+		if businessID != nil {
+			match := e.ClientAppID != nil && m.AppBusinesses[*e.ClientAppID] == *businessID
+			if e.CampaignID != nil {
+				c := m.Campaigns[*e.CampaignID]
+				match = c.BusinessID != nil && *c.BusinessID == *businessID
+			}
+			if !match {
+				continue
+			}
+		}
+		key := e.CreatedAt.In(loc).Format(time.DateOnly)
+		if daily[key] == nil {
+			daily[key] = &day{Date: key}
+		}
+		var parts, cost int64
+		cost = e.BilledDeltaIRR
+		if e.EntryType == "ESTIMATE" {
+			parts = int64(e.PartCount)
+			cost = e.EstimatedCostIRR
+		}
+		if e.EntryType == "REFUND" && cost > 0 {
+			cost = -cost
+		}
+		daily[key].Parts += parts
+		daily[key].Cost += cost
+		if e.Encoding == "GSM7" {
+			rep.GSM7Parts += parts
+			rep.GSM7CostIRR += cost
+		} else if e.Encoding == "UCS2" {
+			rep.UCS2Parts += parts
+			rep.UCS2CostIRR += cost
+		}
 		rep.LedgerEntryCount++
 		switch e.EntryType {
 		case "ESTIMATE":
@@ -550,7 +590,13 @@ func (m *MemoryRepository) GetCostReport(_ context.Context, from, to time.Time, 
 			}
 		}
 	}
-	rep.NetBilledCostIRR = rep.ReconciledBilledCostIRR - rep.RefundedCostIRR
+	rep.NetBilledCostIRR = rep.EstimatedCostIRR + rep.ReconciledBilledCostIRR - rep.RefundedCostIRR
+	days := make([]day, 0, len(daily))
+	for _, v := range daily {
+		days = append(days, *v)
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].Date < days[j].Date })
+	rep.Daily, _ = json.Marshal(days)
 	return rep, nil
 }
 

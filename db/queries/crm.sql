@@ -42,7 +42,7 @@ AND (@city::integer=0 OR city_id= @city)
 AND (@sex::text='' OR gender::text= @sex)
 AND (sqlc.narg(suppressed)::boolean IS NULL OR opt_out_marketing=sqlc.narg(suppressed))
 AND (@tag::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND (t.slug= @tag OR t.tag_id::text= @tag) AND t.deleted_at IS NULL))
-AND (@search::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower(@search))>0)
+AND (@search::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower(@search))>0 OR (left(@search,2)='09' AND strpos(phone_e164,'+98'||substr(@search,2))=1))
 ORDER BY c.created_at DESC,c.contact_id DESC LIMIT @page_size::int;
 
 -- name: CRMCreateContact :one
@@ -137,3 +137,7 @@ DELETE FROM contact_tags WHERE contact_id=$1;
 
 -- name: CRMLockTagID :one
 SELECT tag_id FROM tags WHERE tag_id=$1 AND deleted_at IS NULL FOR SHARE;
+
+
+-- name: CRMRefreshContactVersion :execrows
+UPDATE contacts SET updated_at=clock_timestamp(),row_version=row_version+1 WHERE contact_id=$1 AND deleted_at IS NULL;

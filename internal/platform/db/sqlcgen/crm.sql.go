@@ -259,7 +259,7 @@ AND ($4::integer=0 OR city_id= $4)
 AND ($5::text='' OR gender::text= $5)
 AND ($6::boolean IS NULL OR opt_out_marketing=$6)
 AND ($7::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND (t.slug= $7 OR t.tag_id::text= $7) AND t.deleted_at IS NULL))
-AND ($8::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower($8))>0)
+AND ($8::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower($8))>0 OR (left($8,2)='09' AND strpos(phone_e164,'+98'||substr($8,2))=1))
 ORDER BY c.created_at DESC,c.contact_id DESC LIMIT $9::int
 `
 
@@ -515,6 +515,18 @@ func (q *Queries) CRMReceipt(ctx context.Context, arg CRMReceiptParams) (json.Ra
 	var body json.RawMessage
 	err := row.Scan(&body)
 	return body, err
+}
+
+const cRMRefreshContactVersion = `-- name: CRMRefreshContactVersion :execrows
+UPDATE contacts SET updated_at=clock_timestamp(),row_version=row_version+1 WHERE contact_id=$1 AND deleted_at IS NULL
+`
+
+func (q *Queries) CRMRefreshContactVersion(ctx context.Context, contactID string) (int64, error) {
+	result, err := q.db.Exec(ctx, cRMRefreshContactVersion, contactID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const cRMRegistry = `-- name: CRMRegistry :many

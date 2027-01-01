@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	db "github.com/mtmdi/sms-hub/internal/platform/db/sqlcgen"
 	"io"
 	"log/slog"
 	"net/http"
@@ -618,4 +619,42 @@ func valOrZero(p *int) int {
 		return 0
 	}
 	return *p
+}
+
+func TestHistoryFiltersFailClosed(t *testing.T) {
+	for _, q := range []string{"?limit=101", "?business_id=bad", "?status=invalid", "?cursor=invalid", "?client_app_id=bad", "?phone=bad"} {
+		w := httptest.NewRecorder()
+		new(Service).history(w, httptest.NewRequest("GET", "/api/v1/otp/dispatches"+q, nil))
+		if w.Code != 400 {
+			t.Fatal(q, w.Code)
+		}
+	}
+}
+
+type testHistoryRepo struct{ Repository }
+
+func (testHistoryRepo) History(_ context.Context, p db.AdminDispatchHistoryParams) ([]json.RawMessage, error) {
+	row := json.RawMessage(`{"dispatch_id":"01940000-0000-7000-8000-000000000001","created_at":"2026-10-14T10:00:00Z","masked_phone":"+989***0000","status":"FAILED"}`)
+	return []json.RawMessage{row, row}, nil
+}
+func TestAdminHistoryCursorScope(t *testing.T) {
+	s := &Service{repo: testHistoryRepo{}}
+	call := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.history(w, httptest.NewRequest("GET", "/api/v1/otp/dispatches?"+path, nil))
+		return w
+	}
+	first := call("limit=1&status=FAILED")
+	var page struct {
+		Data []map[string]any `json:"data"`
+		Meta struct {
+			Next string `json:"next_cursor"`
+		} `json:"meta"`
+	}
+	if first.Code != 200 || json.Unmarshal(first.Body.Bytes(), &page) != nil || len(page.Data) != 1 || page.Data[0]["masked_phone"] != "+989***0000" || page.Meta.Next == "" {
+		t.Fatal("invalid history page")
+	}
+	if call("status=FAILED&cursor="+page.Meta.Next).Code != 200 || call("cursor="+page.Meta.Next).Code != 400 {
+		t.Fatal("cursor scope")
+	}
 }

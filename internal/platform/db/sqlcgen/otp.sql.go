@@ -16,20 +16,20 @@ import (
 const adminDispatchHistory = `-- name: AdminDispatchHistory :many
 SELECT jsonb_build_object('dispatch_id',d.dispatch_id,'client_app_id',d.client_app_id,
 'business_id',a.business_id,'created_at',d.created_at,'status',d.status,
-'masked_phone','+989***'||right(d.phone_e164,4),'provider_id',coalesce(coalesce(d.final_provider_id,d.primary_provider_id),d.primary_provider_id),
+'masked_phone','+989***'||right(d.phone_e164,4),'provider_id',coalesce(d.final_provider_id,d.primary_provider_id),
 'failover_triggered',d.failover_triggered,'part_count',cost.parts,
 'estimated_cost_irr',cost.estimate,'actual_cost_irr',cost.actual)::jsonb AS body
 FROM public.otp_dispatches d JOIN public.otp_client_apps a USING(client_app_id)
 JOIN LATERAL (
  SELECT coalesce(sum(l.part_count) FILTER(WHERE l.entry_type='ESTIMATE'),0) parts,
  coalesce(sum(l.estimated_cost_irr) FILTER(WHERE l.entry_type='ESTIMATE'),0) estimate,
- CASE WHEN count(l.final_billed_cost_irr)>0 THEN sum(CASE WHEN l.entry_type='ESTIMATE' THEN l.estimated_cost_irr ELSE l.billed_delta_irr END) END actual
+ CASE WHEN count(l.final_billed_cost_irr)>0 THEN sum(CASE WHEN l.entry_type='ESTIMATE' THEN l.estimated_cost_irr WHEN l.entry_type='REFUND' THEN -abs(l.billed_delta_irr) ELSE l.billed_delta_irr END) END actual
  FROM public.sms_cost_ledger l WHERE l.reference_dispatch_id=d.dispatch_id AND l.client_app_id=d.client_app_id
 ) cost ON true
 WHERE (d.created_at,d.dispatch_id)<($1::timestamptz,$2::uuid)
 AND ($3::uuid IS NULL OR d.client_app_id=$3)
 AND ($4::uuid IS NULL OR a.business_id=$4)
-AND ($5::text='' OR d.status::text=@state)
+AND ($5::text='' OR d.status::text=$5::text)
 ORDER BY d.created_at DESC,d.dispatch_id DESC LIMIT $6::int
 `
 
@@ -976,12 +976,14 @@ SELECT
     updated_at
 FROM public.otp_client_apps
 WHERE ($1::boolean IS NULL OR is_active = $1)
+  AND ($2::uuid IS NULL OR business_id = $2)
 ORDER BY created_at DESC, client_app_id DESC
-LIMIT $2
+LIMIT $3
 `
 
 type ListOTPClientAppsParams struct {
 	IsActive   pgtype.Bool `json:"is_active"`
+	BusinessID pgtype.UUID `json:"business_id"`
 	LimitCount int32       `json:"limit_count"`
 }
 
@@ -1001,7 +1003,7 @@ type ListOTPClientAppsRow struct {
 }
 
 func (q *Queries) ListOTPClientApps(ctx context.Context, arg ListOTPClientAppsParams) ([]ListOTPClientAppsRow, error) {
-	rows, err := q.db.Query(ctx, listOTPClientApps, arg.IsActive, arg.LimitCount)
+	rows, err := q.db.Query(ctx, listOTPClientApps, arg.IsActive, arg.BusinessID, arg.LimitCount)
 	if err != nil {
 		return nil, err
 	}
