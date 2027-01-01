@@ -72,9 +72,17 @@ var conflict = errors.New("ERR-SYS-002")
 var endpoints = []string{"GET ", "POST ", "GET /{business_id}", "PATCH /{business_id}", "GET /{business_id}/domains", "POST /{business_id}/domains", "PATCH /{business_id}/domains/{domain_id}", "DELETE /{business_id}/domains/{domain_id}", "POST /{business_id}/domains/{domain_id}/verify", "PUT /{business_id}/sender-lines"}
 
 func RegisterRoutes(r chi.Router, p *pgxpool.Pool, bearer func(http.Handler) http.Handler, v DomainVerifier) {
+	register(r, bearer, v, func(ctx context.Context, fn func(pgx.Tx) error) error { return pgx.BeginFunc(ctx, p, fn) })
+}
+
+func register(r chi.Router, bearer func(http.Handler) http.Handler, v DomainVerifier, run func(context.Context, func(pgx.Tx) error) error) {
 	for i, s := range endpoints {
 		method, path, _ := strings.Cut(s, " ")
-		r.With(bearer, auth.RequireRoles("PLATFORM_ADMIN")).MethodFunc(method, "/api/v1/businesses"+path, func(w http.ResponseWriter, r *http.Request) {
+		roles := []string{auth.RolePlatformAdmin}
+		if method == http.MethodGet {
+			roles = auth.BusinessReaders()
+		}
+		r.With(bearer, auth.RequireRoles(roles...)).MethodFunc(method, "/api/v1/businesses"+path, func(w http.ResponseWriter, r *http.Request) {
 			id, d := chi.URLParam(r, "business_id"), chi.URLParam(r, "domain_id")
 			key := r.Header.Get("Idempotency-Key")
 			if id != "" && !httpx.IsUUID(id) || d != "" && !httpx.IsUUID(d) || method == "POST" && (!httpx.IsUUID(key) || key[14] != '4') {
@@ -92,7 +100,7 @@ func RegisterRoutes(r chi.Router, p *pgxpool.Pool, bearer func(http.Handler) htt
 			ctx := r.Context()
 			actor, _ := auth.AdminFromContext(ctx)
 			var out []byte
-			err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+			err := run(ctx, func(tx pgx.Tx) error {
 				body, _ := json.Marshal(m)
 				if method == "GET" {
 					return execute(ctx, tx, v, i+1, id, d, r, body, &out)

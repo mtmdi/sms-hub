@@ -76,6 +76,33 @@ export class ApiError extends Error {
   }
 }
 export const sessionKey = "hub.jwt";
+// Only PKCE sessions may refresh. Never replace a manually supplied bearer
+// with credentials from a previous browser session.
+const refreshKey = "hub.refreshable";
+function csrfCookie() {
+  return document.cookie.match(/(?:^|; *)__Host-admin_csrf=([^;]+)/)?.[1];
+}
+export function bindRefresh(enabled: boolean) {
+  const csrf = enabled && csrfCookie();
+  if (csrf) sessionStorage.setItem(refreshKey, csrf);
+  else sessionStorage.removeItem(refreshKey);
+}
+let pending: Promise<string> | undefined;
+function refresh(jwt: string, csrf: string) {
+  pending ??= fetch("/api/v1/auth/refresh", {
+    method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    headers: { "X-CSRF-Token": csrf, "Idempotency-Key": crypto.randomUUID(), "X-Request-Id": crypto.randomUUID() },
+  }).then(async (response) => {
+    const token = response.ok && (await response.json()).access_token;
+    if (typeof token !== "string" || !token || sessionStorage.getItem(sessionKey) !== jwt)
+      throw new Error("Session expired");
+    bindRefresh(true);
+    sessionStorage.setItem(sessionKey, token);
+    return token;
+  }).finally(() => { pending = undefined; });
+  return pending;
+}
+
 export async function api<T>(
   path: string,
   method = "GET",
@@ -83,6 +110,7 @@ export async function api<T>(
   etag?: string,
   key = crypto.randomUUID(),
   onTag?: (t: string) => void,
+  retried = false,
 ): Promise<T> {
   const headers: Record<string, string> = {
     "X-Request-Id": crypto.randomUUID(),
@@ -103,6 +131,14 @@ export async function api<T>(
     redirect: "error",
   });
   if (!res.ok) {
+    if (res.status === 401 && jwt && !retried && path !== "/auth/login" &&
+        sessionStorage.getItem(refreshKey)) {
+      const csrf = csrfCookie();
+      if (csrf && csrf === sessionStorage.getItem(refreshKey) && sessionStorage.getItem(sessionKey) === jwt) {
+        const renewed = await refresh(jwt, csrf).catch(() => null);
+        if (renewed) return api<T>(path, method, body, etag, key, onTag, true);
+      }
+    }
     const p = await res.json().catch(() => ({}));
     if (res.status === 401 && jwt && jwt === sessionStorage.getItem(sessionKey))
       window.dispatchEvent(new Event("expired"));

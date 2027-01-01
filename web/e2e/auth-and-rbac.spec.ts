@@ -49,3 +49,25 @@ test("localized RFC 7807 login rejection", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("ERR-AUTH-003");
   await expect(page.locator("header")).toHaveCount(0);
 });
+
+for (const role of ["MARKETING_OPERATOR", "ANALYST_VIEWER"]) {
+  test("business switcher for " + role, async ({ page, app }) => {
+    await app.open(role === "MARKETING_OPERATOR" ? "/contacts" : "/analytics", role);
+    const selector = page.getByLabel("کسب‌وکار فعال");
+    await expect(selector).toBeVisible();
+    await expect(selector.locator("option")).toHaveCount(2);
+    await selector.selectOption({ index: 1 });
+    await expect(selector).not.toHaveValue("");
+  });
+}
+test("live geography and scoped campaign queries", async ({page, app}) => {
+  await app.open("/contacts");
+  const city = page.waitForRequest(r => r.url().includes("/geo/cities?province_id=28"));
+  await page.getByLabel("استان", {exact:true}).selectOption("28");
+  await city;
+  await expect(page.getByLabel("شهر", {exact:true}).locator("option")).toHaveCount(2);
+  await page.locator('a[href="/campaigns"]').click();
+  const scoped = page.waitForRequest(r => r.url().includes("/campaigns?business_id="));
+  await page.getByLabel("کسب‌وکار فعال").selectOption({index:1});
+  expect(new URL((await scoped).url()).searchParams.get("business_id")).toBe(await page.getByLabel("کسب‌وکار فعال").inputValue());
+});

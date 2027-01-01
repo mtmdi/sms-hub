@@ -1627,23 +1627,26 @@ const listCampaigns = `-- name: ListCampaigns :many
 SELECT campaign_id, segment_id, segment_version, filter_ast_snapshot, name, message_template, opt_out_suffix, landing_url, utm_config, provider_id, line_id, line_type, quiet_start_local, quiet_end_local, timezone, scheduled_at, budget_cap_irr, exclude_known_blacklisted, override_frequency_cap, override_reason, attach_opaque_click_token, snapshot_revision, snapshot_at, snapshot_recipient_count, snapshot_part_count, estimated_cost_irr, approval_revision, approval_mode, approved_by, approved_at, balance_at_approval_irr, balance_observed_at, budget_override_reason_code, projection_ready_at, status, pause_reason, next_run_at, row_version, created_by, created_at, updated_at, deleted_at, business_id, short_domain_id FROM public.campaigns
 WHERE deleted_at IS NULL
   AND ($1::campaign_status IS NULL OR status = $1::campaign_status)
-  AND ($2::uuid IS NULL OR segment_id = $2::uuid)
-  AND (created_at, campaign_id) < ($3::timestamptz, $4::uuid)
+  AND ($2::uuid IS NULL OR business_id = $2::uuid)
+  AND ($3::uuid IS NULL OR segment_id = $3::uuid)
+  AND (created_at, campaign_id) < ($4::timestamptz, $5::uuid)
 ORDER BY created_at DESC, campaign_id DESC
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type ListCampaignsParams struct {
-	Status    NullCampaignStatus `json:"status"`
-	SegmentID pgtype.UUID        `json:"segment_id"`
-	BeforeAt  time.Time          `json:"before_at"`
-	BeforeID  string             `json:"before_id"`
-	PageSize  int32              `json:"page_size"`
+	Status     NullCampaignStatus `json:"status"`
+	BusinessID pgtype.UUID        `json:"business_id"`
+	SegmentID  pgtype.UUID        `json:"segment_id"`
+	BeforeAt   time.Time          `json:"before_at"`
+	BeforeID   string             `json:"before_id"`
+	PageSize   int32              `json:"page_size"`
 }
 
 func (q *Queries) ListCampaigns(ctx context.Context, arg ListCampaignsParams) ([]Campaign, error) {
 	rows, err := q.db.Query(ctx, listCampaigns,
 		arg.Status,
+		arg.BusinessID,
 		arg.SegmentID,
 		arg.BeforeAt,
 		arg.BeforeID,

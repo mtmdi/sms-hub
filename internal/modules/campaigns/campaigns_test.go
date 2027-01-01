@@ -926,3 +926,28 @@ func TestHTTPIdempotencyETag412428AndProviderRBACE2E(t *testing.T) {
 		t.Fatalf("provider response leaked credentials_ref: %s", wProvAdmin.Body.String())
 	}
 }
+
+func TestBusinessListFilter(t *testing.T) {
+	h := newCampaignHarness(t)
+	r := chi.NewRouter()
+	RegisterRoutes(r, h.svc, auth.BearerAuthMiddleware(h.jwtSecret, h.clock.Now))
+	id := "01940000-0000-7000-8000-000000000001"
+	h.repo.Campaigns["a"] = Campaign{CampaignID: "a", BusinessID: &id}
+	h.repo.Campaigns["b"] = Campaign{CampaignID: "b"}
+	for _, v := range []string{id, "bad", ""} {
+		req := httptest.NewRequest("GET", "/api/v1/campaigns?business_id="+v, nil)
+		req.Header.Set("Authorization", "Bearer "+h.signJWT(t, h.adminActor().UserID, "PLATFORM_ADMIN"))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if v != id {
+			if w.Code != 400 && w.Code != 422 {
+				t.Fatal(w.Code)
+			}
+			continue
+		}
+		var result struct{ Data []Campaign }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Data) != 1 || result.Data[0].CampaignID != "a" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+}

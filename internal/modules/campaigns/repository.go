@@ -151,7 +151,7 @@ type Repository interface {
 
 	CreateCampaign(ctx context.Context, c Campaign, idempotencyKey string) (Campaign, bool, error)
 	GetCampaign(ctx context.Context, campaignID string) (Campaign, error)
-	ListCampaigns(ctx context.Context, status, segmentID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error)
+	ListCampaigns(ctx context.Context, status, segmentID, businessID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error)
 	UpdateCampaign(ctx context.Context, campaignID string, expectedVersion int64, patch CampaignPatch) (Campaign, error)
 	PrepareSnapshotTx(ctx context.Context, params PrepareSnapshotParams) (Campaign, error)
 	ApproveAndLaunchTx(ctx context.Context, params ApproveLaunchParams) (Campaign, bool, error)
@@ -581,12 +581,15 @@ func (m *MemoryRepository) GetCampaign(_ context.Context, campaignID string) (Ca
 	return c, nil
 }
 
-func (m *MemoryRepository) ListCampaigns(_ context.Context, status, segmentID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
+func (m *MemoryRepository) ListCampaigns(_ context.Context, status, segmentID, businessID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var list []Campaign
 	for _, c := range m.Campaigns {
 		if status != nil && c.Status != *status {
+			continue
+		}
+		if businessID != nil && (c.BusinessID == nil || *businessID != *c.BusinessID) {
 			continue
 		}
 		if segmentID != nil && c.SegmentID != *segmentID {

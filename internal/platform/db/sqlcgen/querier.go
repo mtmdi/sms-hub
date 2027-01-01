@@ -118,6 +118,7 @@ type Querier interface {
 	InsertSMSDispatchAttempt(ctx context.Context, arg InsertSMSDispatchAttemptParams) (InsertSMSDispatchAttemptRow, error)
 	InspectLink(ctx context.Context, shortCode string) (InspectLinkRow, error)
 	IsFirstPartyTrackingDomainActive(ctx context.Context, host string) (bool, error)
+	ListActiveIranCities(ctx context.Context) ([]IranCity, error)
 	ListActiveIranCitiesByProvince(ctx context.Context, provinceID int16) ([]IranCity, error)
 	// Reference Iranian geo lookup queries.
 	ListActiveIranProvinces(ctx context.Context) ([]IranProvince, error)

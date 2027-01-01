@@ -6,7 +6,7 @@ import { useBusiness } from "../../app/Shell";
 import { Options, State, ErrorBox } from "../../components/ui";
 import { split, useAttributes, type Attribute } from "../crm/Attributes";
 import { digits } from "../crm/Contacts";
-import { cities, provinces } from "../crm/geo";
+import { useGeo, type Names } from "../crm/geo";
 type Group = { op: "AND" | "OR" | "NOT"; children: Node[] };
 type Rule = { field: string; operator: string; value: unknown };
 type Node =
@@ -43,7 +43,7 @@ const ops: Record<string, string> = {
 const genders = { MALE: "مرد", FEMALE: "زن", OTHER: "سایر", UNKNOWN: "نامشخص" };
 type Field = { label: string; kind: string; options?: Record<string, string> };
 type Fields = Record<string, Field>;
-function fields(attrs: Attribute[]): Fields {
+function fields(attrs: Attribute[], provinces: Names = {}, cities: Record<string, Names> = {}): Fields {
   const out: Fields = {
     gender: { label: "جنسیت", kind: "ENUM", options: genders },
     province_id: { label: "استان", kind: "NUMBER", options: provinces },
@@ -334,7 +334,8 @@ export function Segments() {
   const [editing, set] = useState<Saved>(),
     [tree, change] = useState<Node>(group),
     [name, input] = useState("");
-  const dict = fields(attrs.data ?? []);
+  const { provinces, cities, message } = useGeo();
+  const dict = fields(attrs.data ?? [], provinces, cities);
   let ast: Node | undefined;
   try {
     ast = serialize(tree, dict);
@@ -367,6 +368,7 @@ export function Segments() {
         </button>
       </div>
       <section>
+        {message && <small role="status">{message}</small>}
         <State q={attrs}>
           <Builder n={tree} update={change} dict={dict} />
           {!ast && (

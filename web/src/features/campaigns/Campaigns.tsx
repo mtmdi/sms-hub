@@ -529,17 +529,8 @@ export function Campaigns() {
     [id, open] = useState("");
   const q = useQuery({
     queryKey: [root, status, business, stack],
-    queryFn: async () => {
-      let cursor = stack.at(-1);
-      for (;;) {
-        const p: Page<Campaign> = await api(root + query({ status, cursor }));
-        const data = (p.data ?? []).filter(
-          (c) => !business || c.business_id === business,
-        );
-        if (data.length || !p.meta.next_cursor) return { ...p, data };
-        cursor = p.meta.next_cursor;
-      }
-    },
+    queryFn: () =>
+      api<Page<Campaign>>(root + query({ status, business_id: business, cursor: stack.at(-1) })),
   });
   return (
     <section>
