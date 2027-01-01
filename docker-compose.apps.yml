@@ -194,13 +194,21 @@ services:
       - ocr_isolated
 
   web:
-    image: smshub/web:phase1b
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/web-healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     container_name: smshub-web
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Asia/Tehran}
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:${WEB_PORT:-3000}:8080"
     depends_on:
       - api
     networks:

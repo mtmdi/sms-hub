@@ -189,6 +189,11 @@ abort("ERROR: local Matomo dependency") if %w[matomo matomo-db].any? { |name| an
   end
 end
 
+web = svcs.fetch("web")
+abort("web build context") unless web["build"] == {"context"=>"./web", "dockerfile"=>"Dockerfile"} && File.file?("web/Dockerfile")
+abort("web isolation") unless web["networks"] == ["core_internal"] && web["ports"] == ['127.0.0.1:${WEB_PORT:-3000}:8080']
+nginx = File.read("web/nginx.conf")
+abort("web API proxy") unless nginx.match?(%r{location /api/\s*\{\s*proxy_pass http://api:8080;})
 ocr = svcs["ocr-worker"]
 abort("ERROR: ocr-worker must ONLY attach to ocr_isolated network") unless ocr["networks"] == ["ocr_isolated"]
 ocr_env = (ocr["environment"] || {}).keys
