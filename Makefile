@@ -9,7 +9,7 @@ NPM ?= npm
 RUNTIME = rabbitmq rabbitmq-otp redis-otp redis-edge minio
 
 .PHONY: infra-up infra-down check-dev-db-guard migrate-up migrate-down seed verify-phase1a \
-	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-businesses test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr build-web verify-phase1b
+	openapi-validate sqlc-generate build-go test-go test-domain test-otp test-businesses test-crm test-campaigns test-ac-cmp-016 test-analytics test-ocr test-web build-web verify-phase1b
 
 infra-up:
 	@test -f .env && ! grep -q 'CHANGE_ME_DEV_ONLY' .env || { \
@@ -135,6 +135,9 @@ test-ocr:
 	@deps=$$("$(GO)" list -f '{{join .Deps "\n"}}' ./cmd/redirector) || exit 1; if printf '%s\n' "$$deps" | grep -E '/internal/modules/(ocr|crm|otp|campaigns|auth|analytics)(/|$$)'; then exit 1; fi
 	"$(GO)" test -race -count=1 -v ./internal/modules/ocr/... ./internal/platform/storage/...
 	"$(PYTHON)" -m pytest -q services/ocr-worker/tests
+
+test-web:
+	"$(NPM)" --prefix web run test
 
 build-web:
 	@export PATH="/opt/homebrew/bin:/usr/local/bin:$$PATH"; \
