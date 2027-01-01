@@ -26,23 +26,23 @@ UPDATE custom_attribute_definitions AS d SET display_label_fa=$2,enum_options=$3
 definition_version=definition_version+1,updated_at=clock_timestamp() WHERE attribute_key=$1 RETURNING to_jsonb(d)::jsonb AS body;
 
 -- name: CRMContact :one
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c WHERE contact_id=$1 AND deleted_at IS NULL;
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c WHERE c.contact_id=$1 AND deleted_at IS NULL;
 
 -- name: CRMLockContact :one
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c WHERE contact_id=$1 AND deleted_at IS NULL FOR UPDATE;
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c WHERE c.contact_id=$1 AND deleted_at IS NULL FOR UPDATE OF c;
 
 -- name: CRMContactByPhone :one
 SELECT contact_id FROM contacts WHERE phone_e164= @phone::text AND deleted_at IS NULL FOR UPDATE;
 
 -- name: CRMContacts :many
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c
 WHERE deleted_at IS NULL AND (c.created_at,c.contact_id)<(@before_at::timestamptz,@before_id::uuid)
 AND (@province::smallint=0 OR province_id= @province)
 AND (@city::integer=0 OR city_id= @city)
 AND (@sex::text='' OR gender::text= @sex)
 AND (sqlc.narg(suppressed)::boolean IS NULL OR opt_out_marketing=sqlc.narg(suppressed))
-AND (@tag::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.slug= @tag AND t.deleted_at IS NULL))
-AND (@search::text='' OR last_name LIKE @search || '%' OR first_name LIKE @search || '%')
+AND (@tag::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND (t.slug= @tag OR t.tag_id::text= @tag) AND t.deleted_at IS NULL))
+AND (@search::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower(@search))>0)
 ORDER BY c.created_at DESC,c.contact_id DESC LIMIT @page_size::int;
 
 -- name: CRMCreateContact :one
@@ -128,3 +128,12 @@ SELECT contact_id,business_id,event_type='OPT_OUT',CASE WHEN event_type='OPT_OUT
 FROM consent_audit_logs WHERE consent_event_id=$1
 ON CONFLICT(contact_id,business_id) DO UPDATE SET opted_out=excluded.opted_out,opted_out_at=excluded.opted_out_at,updated_at=excluded.updated_at
 WHERE contact_business_consents.updated_at<=excluded.updated_at;
+
+-- name: CRMListTags :many
+SELECT (to_jsonb(t)-'deleted_at')::jsonb AS body FROM tags t WHERE deleted_at IS NULL AND tag_id>$1 ORDER BY tag_id LIMIT $2;
+
+-- name: CRMClearTags :exec
+DELETE FROM contact_tags WHERE contact_id=$1;
+
+-- name: CRMLockTagID :one
+SELECT tag_id FROM tags WHERE tag_id=$1 AND deleted_at IS NULL FOR SHARE;

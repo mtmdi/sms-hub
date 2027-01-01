@@ -14,7 +14,7 @@ import (
 )
 
 const oCRBatch = `-- name: OCRBatch :one
-SELECT (to_jsonb(b) - ARRAY['import_batch_id','uploaded_by','approved_by','committed_by','purged_at','purge_status','commit_key']
+SELECT (to_jsonb(b) - ARRAY['import_batch_id','uploaded_by','approved_by','committed_by','purge_status','commit_key']
  || jsonb_build_object('batch_id',b.import_batch_id,'duplicate_image_warnings',COALESCE((
  SELECT jsonb_agg(jsonb_build_object('source_image_id',i.source_image_id,'duplicate_of_image_id',
  CASE WHEN prior.uploaded_by=b.uploaded_by THEN i.duplicate_of_image_id END,'code','DUPLICATE_IMAGE') ORDER BY i.source_image_id)

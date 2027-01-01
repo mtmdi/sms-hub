@@ -816,6 +816,7 @@ components:
         - created_at
         - updated_at
       properties:
+        tag_ids: {type: array, items: {type: string, format: uuid}}
         business_id: {type: string, format: uuid}
         effective_opt_out_marketing: {type: boolean}
         contact_id:
@@ -896,6 +897,8 @@ components:
 
     FilterAstNode:
       oneOf:
+        - {"type":"object","properties":{"predicate":{"const":"has_tag"},"slug":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,63}$"}},"additionalProperties":false,"required":["predicate","slug"]}
+        - {"type":"object","properties":{"predicate":{"const":"has_tag"},"tag_id":{"$ref":"#/components/schemas/UUIDv7"}},"additionalProperties":false,"required":["predicate","tag_id"]}
         - type: object
           additionalProperties: false
           required: [op, children]
@@ -1565,6 +1568,11 @@ components:
         - total_parts
         - ledger_entry_count
       properties:
+        business_id: {type: [string, "null"], format: uuid}
+        gsm7_parts: {type: integer, format: int64}
+        gsm7_cost_irr: {type: integer, format: int64}
+        ucs2_parts: {type: integer, format: int64}
+        ucs2_cost_irr: {type: integer, format: int64}
         from:
           type: string
           format: date-time
@@ -1726,6 +1734,7 @@ components:
       additionalProperties: false
       required: [app_key, rps_limit]
       properties:
+        business_id: {type: string, format: uuid}
         app_key:
           type: string
           pattern: "^[a-z][a-z0-9_-]{0,63}$"
@@ -1763,6 +1772,7 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        business_id: {type: string, format: uuid}
         scopes:
           type: array
           minItems: 1
@@ -1809,6 +1819,7 @@ components:
         - created_at
         - updated_at
       properties:
+        business_id: {type: [string, "null"], format: uuid}
         client_app_id:
           $ref: "#/components/schemas/UUIDv7"
         app_key:
@@ -2198,6 +2209,7 @@ components:
         - failure_reason_code
         - duplicate_image_warnings
       properties:
+        purged_at: {type: [string, "null"], format: date-time}
         batch_id:
           $ref: "#/components/schemas/UUIDv7"
         template_id:
@@ -2504,6 +2516,56 @@ x-error-catalog:
   ERR-BIZ-003: { status: 422, type: "urn:crm:problem:biz:003" }
   ERR-BIZ-004: { status: 422, type: "urn:crm:problem:biz:004" }
 paths:
+  /api/v1/auth/logout:
+    post:
+      operationId: "API-AUTH-04"
+      summary: "Revoke refresh cookie with same origin and CSRF"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/IdempotencyKey"},{"name":"X-CSRF-Token","in":"header","required":true,"schema":{"type":"string"}},{"name":"Origin","in":"header","required":true,"schema":{"type":"string"}}]
+      responses: {"204":{"description":"Success"},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+  /api/v1/tags:
+    get:
+      operationId: "API-CRM-13"
+      summary: "List active tags"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/CursorParam"},{"$ref":"#/components/parameters/LimitParam"}]
+      responses: {"200":{"description":"Success","content":{"application/json":{"schema":{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","properties":{"tag_id":{"$ref":"#/components/schemas/UUIDv7"},"slug":{"type":"string"},"label_fa":{"type":"string"}},"additionalProperties":false,"required":["tag_id","slug","label_fa"]}},"meta":{"$ref":"#/components/schemas/PageMeta"}},"additionalProperties":false,"required":["data","meta"]}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+    post:
+      operationId: "API-CRM-14"
+      summary: "Save tag by slug"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/IdempotencyKey"}]
+      responses: {"201":{"description":"Success","content":{"application/json":{"schema":{"type":"object","properties":{"tag_id":{"$ref":"#/components/schemas/UUIDv7"},"slug":{"type":"string"},"label_fa":{"type":"string"}},"additionalProperties":false,"required":["tag_id","slug","label_fa"]}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"slug":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,63}$"},"label_fa":{"type":"string","minLength":1,"maxLength":120}},"additionalProperties":false,"required":["slug","label_fa"]}}}}
+  /api/v1/tags/{tag_id}:
+    delete:
+      operationId: "API-CRM-15"
+      summary: "Archive tag"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"name":"tag_id","in":"path","required":true,"schema":{"$ref":"#/components/schemas/UUIDv7"}}]
+      responses: {"200":{"description":"Success","content":{"application/json":{"schema":{"type":"object","properties":{"tag_id":{"$ref":"#/components/schemas/UUIDv7"}},"additionalProperties":false,"required":["tag_id"]}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+  /api/v1/contacts/{contact_id}/tags:
+    put:
+      operationId: "API-CRM-16"
+      summary: "Replace active tag set"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/ContactIdPath"}]
+      responses: {"200":{"description":"Success","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Contact"}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+      requestBody: {"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"tag_ids":{"type":"array","items":{"$ref":"#/components/schemas/UUIDv7"},"uniqueItems":true,"maxItems":100}},"additionalProperties":false,"required":["tag_ids"]}}}}
+  /api/v1/otp/dispatches:
+    get:
+      operationId: "API-OTP-09"
+      summary: "PLATFORM_ADMIN masked dispatch history"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/CursorParam"},{"$ref":"#/components/parameters/LimitParam"},{"name":"client_app_id","in":"query","schema":{"$ref":"#/components/schemas/UUIDv7"}},{"name":"business_id","in":"query","schema":{"$ref":"#/components/schemas/UUIDv7"}},{"name":"status","in":"query","schema":{"type":"string"}}]
+      responses: {"200":{"description":"Success","content":{"application/json":{"schema":{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","properties":{"dispatch_id":{"$ref":"#/components/schemas/UUIDv7"},"client_app_id":{"$ref":"#/components/schemas/UUIDv7"},"business_id":{"type":["string","null"],"format":"uuid"},"created_at":{"type":"string","format":"date-time"},"status":{"type":"string"},"masked_phone":{"type":"string","pattern":"^\\+989\\*{3}[0-9]{4}$"},"provider_id":{"type":["string","null"],"format":"uuid"},"failover_triggered":{"type":"boolean"},"part_count":{"type":"integer","format":"int64"},"estimated_cost_irr":{"type":"integer","format":"int64"},"actual_cost_irr":{"type":["integer","null"]}},"additionalProperties":false,"required":["dispatch_id","client_app_id","business_id","created_at","status","masked_phone","provider_id","failover_triggered","part_count","estimated_cost_irr","actual_cost_irr"]}},"meta":{"$ref":"#/components/schemas/PageMeta"}},"additionalProperties":false,"required":["data","meta"]}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
+  /api/v1/ocr/batches/{batch_id}/cancel:
+    post:
+      operationId: "API-OCR-11"
+      summary: "Cancel an uncommitted batch and schedule immediate purge"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/BatchIdPath"},{"$ref":"#/components/parameters/IdempotencyKey"},{"$ref":"#/components/parameters/IfMatch"}]
+      responses: {"202":{"description":"Success","content":{"application/json":{"schema":{"$ref":"#/components/schemas/OcrBatch"}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
   /api/v1/geo/provinces:
     get:
       operationId: API-GEO-01
@@ -2772,6 +2834,8 @@ paths:
         - bearerAuth: []
       summary: "List active contacts"
       parameters:
+        - {"name":"q","in":"query","schema":{"type":"string","minLength":1,"maxLength":100}}
+        - {"name":"tag_id","in":"query","schema":{"$ref":"#/components/schemas/UUIDv7"}}
         - name: business_id
           in: query
           description: Optional scope for effective marketing opt-out.
@@ -3389,6 +3453,7 @@ paths:
         - bearerAuth: []
       summary: "Aggregate cost and volume report from append-only ledger"
       parameters:
+        - {"name":"business_id","in":"query","schema":{"$ref":"#/components/schemas/UUIDv7"}}
         - $ref: "#/components/parameters/XRequestId"
         - name: from
           in: query
@@ -3903,6 +3968,12 @@ paths:
           $ref: "#/components/responses/ProblemResponse"
 
   /api/v1/ocr/batches:
+    get:
+      operationId: "API-OCR-10"
+      summary: "Batch history for owner or administrator"
+      security: [{"bearerAuth":[]}]
+      parameters: [{"$ref":"#/components/parameters/XRequestId"},{"$ref":"#/components/parameters/CursorParam"},{"$ref":"#/components/parameters/LimitParam"}]
+      responses: {"200":{"description":"Success","content":{"application/json":{"schema":{"type":"object","properties":{"data":{"type":"array","items":{"type":"object","properties":{"batch_id":{"$ref":"#/components/schemas/UUIDv7"},"status":{"$ref":"#/components/schemas/OcrBatchStatus"},"source_image_count":{"type":"integer","format":"int64"},"staged_row_count":{"type":"integer","format":"int64"},"approved_row_count":{"type":"integer","format":"int64"},"created_at":{"type":"string","format":"date-time"},"purged_at":{"type":["string","null"],"format":"date-time"}},"additionalProperties":false,"required":["batch_id","status","source_image_count","staged_row_count","approved_row_count","created_at","purged_at"]}},"meta":{"$ref":"#/components/schemas/PageMeta"}},"additionalProperties":false,"required":["data","meta"]}}}},"default":{"$ref":"#/components/responses/ProblemResponse"}}
     post:
       operationId: API-OCR-04
       tags: [OCR]

@@ -29,12 +29,12 @@ func CompileJSON(raw []byte, registry Registry, now time.Time, opts CompileOptio
 func Compile(root Node, registry Registry, now time.Time, opts CompileOptions) (CompiledQuery, error) {
 	cfg := opts.withDefaults()
 	c := &compiler{
-		registry: registry,
-		now:      now.UTC(),
+		registry:    registry,
+		now:         now.UTC(),
 		tehranToday: now.In(tehranLoc).Format("2006-01-02"),
-		opts:     cfg,
-		args:     make([]any, 0, 8),
-		warnings: make([]Warning, 0),
+		opts:        cfg,
+		args:        make([]any, 0, 8),
+		warnings:    make([]Warning, 0),
 	}
 
 	whereSQL, err := c.compileNode(root, 1)
@@ -139,8 +139,8 @@ func (c *compiler) compilePredicate(n Node) (string, error) {
 
 	switch n.Predicate {
 	case "has_tag":
-		if c.opts.StrictWireOnly {
-			return "", ErrDisallowedInWireMode
+		if uuidPattern.MatchString(n.Slug) {
+			return fmt.Sprintf("EXISTS (SELECT 1 FROM public.contact_tags ct JOIN public.tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.tag_id=%s::uuid AND t.deleted_at IS NULL)", c.bind(n.Slug)), nil
 		}
 		if !tagSlugPattern.MatchString(n.Slug) {
 			return "", ErrInvalidValue

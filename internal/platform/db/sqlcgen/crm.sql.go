@@ -179,6 +179,15 @@ func (q *Queries) CRMAudit(ctx context.Context, arg CRMAuditParams) error {
 	return err
 }
 
+const cRMClearTags = `-- name: CRMClearTags :exec
+DELETE FROM contact_tags WHERE contact_id=$1
+`
+
+func (q *Queries) CRMClearTags(ctx context.Context, contactID string) error {
+	_, err := q.db.Exec(ctx, cRMClearTags, contactID)
+	return err
+}
+
 const cRMConsent = `-- name: CRMConsent :execrows
 INSERT INTO consent_audit_logs(consent_event_id,contact_id,event_type,source,inbound_channel,keyword_normalized,provider_id,raw_inbound_id,source_event_key,actor_user_id,occurred_at,business_id)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(source_event_key) DO NOTHING
@@ -221,7 +230,7 @@ func (q *Queries) CRMConsent(ctx context.Context, arg CRMConsentParams) (int64, 
 }
 
 const cRMContact = `-- name: CRMContact :one
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c WHERE contact_id=$1 AND deleted_at IS NULL
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c WHERE c.contact_id=$1 AND deleted_at IS NULL
 `
 
 func (q *Queries) CRMContact(ctx context.Context, contactID string) (json.RawMessage, error) {
@@ -243,14 +252,14 @@ func (q *Queries) CRMContactByPhone(ctx context.Context, phone string) (string, 
 }
 
 const cRMContacts = `-- name: CRMContacts :many
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c
 WHERE deleted_at IS NULL AND (c.created_at,c.contact_id)<($1::timestamptz,$2::uuid)
 AND ($3::smallint=0 OR province_id= $3)
 AND ($4::integer=0 OR city_id= $4)
 AND ($5::text='' OR gender::text= $5)
 AND ($6::boolean IS NULL OR opt_out_marketing=$6)
-AND ($7::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.slug= $7 AND t.deleted_at IS NULL))
-AND ($8::text='' OR last_name LIKE $8 || '%' OR first_name LIKE $8 || '%')
+AND ($7::text='' OR EXISTS (SELECT 1 FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND (t.slug= $7 OR t.tag_id::text= $7) AND t.deleted_at IS NULL))
+AND ($8::text='' OR strpos(lower(concat_ws(' ',first_name,last_name,phone_e164)),lower($8))>0)
 ORDER BY c.created_at DESC,c.contact_id DESC LIMIT $9::int
 `
 
@@ -418,8 +427,37 @@ func (q *Queries) CRMGeoValid(ctx context.Context, arg CRMGeoValidParams) (bool,
 	return valid, err
 }
 
+const cRMListTags = `-- name: CRMListTags :many
+SELECT (to_jsonb(t)-'deleted_at')::jsonb AS body FROM tags t WHERE deleted_at IS NULL AND tag_id>$1 ORDER BY tag_id LIMIT $2
+`
+
+type CRMListTagsParams struct {
+	TagID string `json:"tag_id"`
+	Limit int32  `json:"limit"`
+}
+
+func (q *Queries) CRMListTags(ctx context.Context, arg CRMListTagsParams) ([]json.RawMessage, error) {
+	rows, err := q.db.Query(ctx, cRMListTags, arg.TagID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []json.RawMessage{}
+	for rows.Next() {
+		var body json.RawMessage
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		items = append(items, body)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cRMLockContact = `-- name: CRMLockContact :one
-SELECT (to_jsonb(c)-'deleted_at')::jsonb AS body FROM contacts c WHERE contact_id=$1 AND deleted_at IS NULL FOR UPDATE
+SELECT ((to_jsonb(c)-'deleted_at')||jsonb_build_object('tag_ids',ARRAY(SELECT ct.tag_id FROM contact_tags ct JOIN tags t USING(tag_id) WHERE ct.contact_id=c.contact_id AND t.deleted_at IS NULL ORDER BY ct.tag_id)))::jsonb AS body FROM contacts c WHERE c.contact_id=$1 AND deleted_at IS NULL FOR UPDATE OF c
 `
 
 func (q *Queries) CRMLockContact(ctx context.Context, contactID string) (json.RawMessage, error) {
@@ -438,6 +476,17 @@ func (q *Queries) CRMLockSegment(ctx context.Context, segmentID string) (json.Ra
 	var body json.RawMessage
 	err := row.Scan(&body)
 	return body, err
+}
+
+const cRMLockTagID = `-- name: CRMLockTagID :one
+SELECT tag_id FROM tags WHERE tag_id=$1 AND deleted_at IS NULL FOR SHARE
+`
+
+func (q *Queries) CRMLockTagID(ctx context.Context, tagID string) (string, error) {
+	row := q.db.QueryRow(ctx, cRMLockTagID, tagID)
+	var tag_id string
+	err := row.Scan(&tag_id)
+	return tag_id, err
 }
 
 const cRMMarker = `-- name: CRMMarker :one

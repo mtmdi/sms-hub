@@ -221,15 +221,22 @@ RETURNING
 
 -- name: AggregateCostReport :one
 SELECT
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN part_count ELSE 0 END) FILTER(WHERE encoding='GSM7'),0)::bigint AS gsm7_parts,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN estimated_cost_irr ELSE billed_delta_irr END) FILTER(WHERE encoding='GSM7'),0)::bigint AS gsm7_cost_irr,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN part_count ELSE 0 END) FILTER(WHERE encoding='UCS2'),0)::bigint AS ucs2_parts,
+    coalesce(sum(CASE WHEN entry_type='ESTIMATE' THEN estimated_cost_irr ELSE billed_delta_irr END) FILTER(WHERE encoding='UCS2'),0)::bigint AS ucs2_cost_irr,
     COALESCE(SUM(estimated_cost_irr) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS estimated_cost_irr,
     COALESCE(SUM(billed_delta_irr) FILTER (WHERE entry_type = 'RECONCILIATION_ADJUSTMENT'), 0)::bigint AS reconciled_billed_cost_irr,
     COALESCE(SUM(ABS(billed_delta_irr)) FILTER (WHERE entry_type = 'REFUND'), 0)::bigint AS refunded_cost_irr,
     COALESCE(SUM(part_count) FILTER (WHERE entry_type = 'ESTIMATE'), 0)::bigint AS total_parts,
     COUNT(*)::bigint AS ledger_entry_count
-FROM public.sms_cost_ledger
-WHERE created_at >= sqlc.arg(from_ts)
-  AND created_at < sqlc.arg(to_ts)
+FROM public.sms_cost_ledger l
+WHERE l.created_at >= sqlc.arg(from_ts)
+  AND l.created_at < sqlc.arg(to_ts)
   AND (sqlc.narg(traffic_type)::traffic_type IS NULL OR traffic_type = sqlc.narg(traffic_type)::traffic_type)
-  AND (sqlc.narg(campaign_id)::uuid IS NULL OR campaign_id = sqlc.narg(campaign_id)::uuid)
-  AND (sqlc.narg(client_app_id)::uuid IS NULL OR client_app_id = sqlc.narg(client_app_id)::uuid)
-  AND (sqlc.narg(provider_id)::uuid IS NULL OR provider_id = sqlc.narg(provider_id)::uuid);
+  AND (sqlc.narg(campaign_id)::uuid IS NULL OR l.campaign_id = sqlc.narg(campaign_id)::uuid)
+  AND (sqlc.narg(client_app_id)::uuid IS NULL OR l.client_app_id = sqlc.narg(client_app_id)::uuid)
+  AND (sqlc.narg(provider_id)::uuid IS NULL OR l.provider_id = sqlc.narg(provider_id)::uuid)
+  AND (sqlc.narg(business_id)::uuid IS NULL
+   OR l.campaign_id IN (SELECT c.campaign_id FROM public.campaigns c WHERE c.business_id=sqlc.narg(business_id))
+   OR l.client_app_id IN (SELECT a.client_app_id FROM public.otp_client_apps a WHERE a.business_id=sqlc.narg(business_id)));
