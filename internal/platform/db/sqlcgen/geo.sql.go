@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const listActiveIranCities = `-- name: ListActiveIranCities :many
+SELECT city_id, province_id, city_code, name_fa, aliases_fa, is_active, reference_version FROM public.iran_cities WHERE is_active = TRUE ORDER BY city_id ASC
+`
+
+func (q *Queries) ListActiveIranCities(ctx context.Context) ([]IranCity, error) {
+	rows, err := q.db.Query(ctx, listActiveIranCities)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IranCity{}
+	for rows.Next() {
+		var i IranCity
+		if err := rows.Scan(
+			&i.CityID,
+			&i.ProvinceID,
+			&i.CityCode,
+			&i.NameFa,
+			&i.AliasesFa,
+			&i.IsActive,
+			&i.ReferenceVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActiveIranCitiesByProvince = `-- name: ListActiveIranCitiesByProvince :many
 SELECT
     city_id,

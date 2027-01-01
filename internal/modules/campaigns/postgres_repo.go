@@ -588,7 +588,7 @@ func (r *PostgresRepository) GetCampaign(ctx context.Context, campaignID string)
 	return campaignFromSQL(row), nil
 }
 
-func (r *PostgresRepository) ListCampaigns(ctx context.Context, status, segmentID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
+func (r *PostgresRepository) ListCampaigns(ctx context.Context, status, segmentID, businessID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
 	var st sqlcgen.NullCampaignStatus
 	if status != nil {
 		st = sqlcgen.NullCampaignStatus{CampaignStatus: sqlcgen.CampaignStatus(*status), Valid: true}
@@ -604,6 +604,7 @@ func (r *PostgresRepository) ListCampaigns(ctx context.Context, status, segmentI
 	rows, err := r.q.ListCampaigns(ctx, sqlcgen.ListCampaignsParams{
 		Status:    st,
 		SegmentID: pgUUIDPtr(segmentID),
+		BusinessID: pgUUIDPtr(businessID),
 		BeforeAt:  bat,
 		BeforeID:  bid,
 		PageSize:  int32(limit),

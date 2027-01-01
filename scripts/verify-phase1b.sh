@@ -49,14 +49,15 @@ openapi["paths"].each do |p, methods|
     ops << spec["operationId"]
   end
 end
-abort("ERROR: expected 61 HTTP operations in OpenAPI, got #{ops.size}") unless ops.size == 61
+abort("ERROR: expected 63 HTTP operations in OpenAPI, got #{ops.size}") unless ops.size == 63
 
 spec03 = File.read("docs/specs/03-api-contracts-and-errors.md", encoding: "UTF-8")
 spec_errs = spec03.scan(/\bERR-[A-Z]+-\d{3}\b/).uniq.sort
 oa_errs = (openapi.dig("components", "schemas", "ErrorCode", "enum") || []).sort
 abort("ERROR: OpenAPI ErrorCode count #{oa_errs.size} != SPEC-03 #{spec_errs.size}") unless oa_errs == spec_errs
 
-abort("duplicate operation IDs") unless ops.uniq.size == 61
+abort("duplicate operation IDs") unless ops.uniq.size == 63
+abort("missing geography reads") unless ops.grep(/^API-GEO-/).sort == %w[API-GEO-01 API-GEO-02]
 biz_ids = (1..10).map { |n| format("API-BIZ-%02d", n) }
 abort("business operations missing") unless ops.grep(/^API-BIZ-/).sort == biz_ids
 catalog = openapi.fetch("x-error-catalog")
@@ -110,7 +111,7 @@ defs["queues"].each do |q|
     end
   end
 end
-puts "PASS: OpenAPI 3.1 (61 ops, 60 ERR-* codes, 0 broken refs) & AsyncAPI (12 channels matching definitions.json)"
+puts "PASS: OpenAPI 3.1 (63 ops, 60 ERR-* codes, 0 broken refs) & AsyncAPI (12 channels matching definitions.json)"
 '
 
 echo "==> [Phase 1B] Step 3: Validating sqlc.yaml, zero-PII v_edge_short_links queries, and cmd/redirector import isolation..."
@@ -191,7 +192,7 @@ end
 
 web = svcs.fetch("web")
 abort("web build context") unless web["build"] == {"context"=>"./web", "dockerfile"=>"Dockerfile"} && File.file?("web/Dockerfile")
-abort("web isolation") unless web["networks"] == ["core_internal"] && web["ports"] == ['127.0.0.1:${WEB_PORT:-3000}:8080']
+abort("web isolation") unless web["networks"] == ["core_internal"] && web["ports"] == ["127.0.0.1:${WEB_PORT:-3000}:8080"]
 nginx = File.read("web/nginx.conf")
 abort("web API proxy") unless nginx.match?(%r{location /api/\s*\{\s*proxy_pass http://api:8080;})
 ocr = svcs["ocr-worker"]

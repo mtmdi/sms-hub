@@ -39,6 +39,7 @@ var (
 
 // AdminClaims represents verified administrative JWT identity and RBAC roles.
 type AdminClaims struct {
+	TokenID     string   `json:"jti,omitempty"`
 	Subject     string   `json:"sub"`
 	UserID      string   `json:"uid"`
 	DisplayName string   `json:"name,omitempty"`

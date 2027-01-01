@@ -131,6 +131,15 @@ func RegisterRoutes(router chi.Router, svc *Service, bearer func(http.Handler) h
 			if v := strings.TrimSpace(q.Get("status")); v != "" {
 				statusFilter = &v
 			}
+			var businessFilter *string
+			if q.Has("business_id") {
+				v := strings.ToLower(q.Get("business_id"))
+				if len(q["business_id"]) != 1 || !httpx.IsUUID(v) {
+					writeCampaignProblem(w, req, newFault("ERR-SYS-001", "invalid business_id UUID"))
+					return
+				}
+				businessFilter = &v
+			}
 			var segmentFilter *string
 			if v := strings.TrimSpace(q.Get("segment_id")); v != "" {
 				if !httpx.IsUUID(v) {
@@ -151,7 +160,7 @@ func RegisterRoutes(router chi.Router, svc *Service, bearer func(http.Handler) h
 				beforeAt = &ts
 				beforeID = id
 			}
-			items, err := svc.ListCampaigns(req.Context(), actor, statusFilter, segmentFilter, beforeAt, beforeID, limit+1)
+			items, err := svc.ListCampaigns(req.Context(), actor, statusFilter, segmentFilter, businessFilter, beforeAt, beforeID, limit+1)
 			if err != nil {
 				writeCampaignProblem(w, req, err)
 				return

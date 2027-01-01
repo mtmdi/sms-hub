@@ -24,3 +24,6 @@ FROM public.iran_cities
 WHERE province_id = sqlc.arg(province_id)
   AND is_active = TRUE
 ORDER BY city_id ASC;
+
+-- name: ListActiveIranCities :many
+SELECT * FROM public.iran_cities WHERE is_active = TRUE ORDER BY city_id ASC;

@@ -25,6 +25,7 @@ import (
 	"github.com/mtmdi/sms-hub/internal/platform/cache"
 	"github.com/mtmdi/sms-hub/internal/platform/config"
 	"github.com/mtmdi/sms-hub/internal/platform/db"
+	"github.com/mtmdi/sms-hub/internal/platform/db/sqlcgen"
 	"github.com/mtmdi/sms-hub/internal/platform/httpx"
 	"github.com/mtmdi/sms-hub/internal/platform/logger"
 	"github.com/mtmdi/sms-hub/internal/platform/storage"
@@ -121,6 +122,8 @@ func main() {
 	})
 
 	bearerMW := auth.BearerAuthMiddleware([]byte(cfg.AdminJWTSecret), time.Now)
+	auth.RegisterSessions(router, []byte(cfg.AdminJWTSecret), os.Getenv("OIDC_REDIRECT_URI"), auth.ConfiguredOIDC(), auth.ActiveAdmin(pool))
+	crm.RegisterGeo(router, sqlcgen.New(pool), bearerMW)
 	router.With(bearerMW).Get("/api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := auth.AdminFromContext(r.Context())
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{

@@ -179,6 +179,8 @@ func TestHTTPContract(t *testing.T) {
 	call(op, "PATCH", "contacts/"+id, `{"gender":"MALE"}`, 412, "ERR-SYS-004")
 	call(op, "POST", "contacts/"+id+"/opt-out", "{}", 200, "")
 	call("CAMPAIGN_MANAGER", "POST", "segments/preview", `{"filter_ast":{}}`, 200, "")
+	call("CAMPAIGN_MANAGER", "POST", "segments/preview", `{"filter_ast":{},"business_id":"`+id+`"}`, 200, "")
+	call("CAMPAIGN_MANAGER", "POST", "segments/preview", `{"filter_ast":{},"business_id":"bad"}`, 422, "ERR-SYS-006")
 }
 func TestRedactedDatabaseError(t *testing.T) {
 	w := httptest.NewRecorder()

@@ -959,6 +959,7 @@ components:
       additionalProperties: false
       required: [filter_ast]
       properties:
+        business_id: {type: string, format: uuid}
         filter_ast:
           $ref: "#/components/schemas/FilterAstNode"
         ast_schema_version:
@@ -2503,6 +2504,62 @@ x-error-catalog:
   ERR-BIZ-003: { status: 422, type: "urn:crm:problem:biz:003" }
   ERR-BIZ-004: { status: 422, type: "urn:crm:problem:biz:004" }
 paths:
+  /api/v1/geo/provinces:
+    get:
+      operationId: API-GEO-01
+      security: [{bearerAuth: []}]
+      summary: List active provinces for authenticated business readers
+      parameters:
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Active reference data ordered by ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [province_id, name_fa]
+                      properties:
+                        province_id: {type: integer}
+                        name_fa: {type: string}
+        default:
+          $ref: "#/components/responses/ProblemResponse"
+  /api/v1/geo/cities:
+    get:
+      operationId: API-GEO-02
+      security: [{bearerAuth: []}]
+      summary: List active cities for authenticated business readers
+      parameters:
+        - $ref: "#/components/parameters/XRequestId"
+        - name: province_id
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 32767}
+      responses:
+        "200":
+          description: Active reference data ordered by ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [city_id, province_id, name_fa]
+                      properties:
+                        province_id: {type: integer}
+                        name_fa: {type: string}
+                        city_id: {type: integer}
+        default:
+          $ref: "#/components/responses/ProblemResponse"
   /api/v1/auth/login:
     post:
       operationId: API-AUTH-01
@@ -3003,6 +3060,9 @@ paths:
         - bearerAuth: []
       summary: "List campaigns"
       parameters:
+        - name: business_id
+          in: query
+          schema: {type: string, format: uuid}
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/CursorParam"
         - $ref: "#/components/parameters/LimitParam"
@@ -4050,7 +4110,7 @@ paths:
       tags: ["Businesses"]
       security: [{"bearerAuth": []}]
       summary: "List businesses"
-      description: "PLATFORM_ADMIN only."
+      description: "Read access for PLATFORM_ADMIN, MARKETING_OPERATOR, ANALYST_VIEWER, CAMPAIGN_MANAGER, CRM_OCR_OPERATOR and ANALYST."
       parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"$ref": "#/components/parameters/CursorParam"}, {"$ref": "#/components/parameters/LimitParam"}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"]}}]
       responses:
         "200":
@@ -4103,7 +4163,7 @@ paths:
       tags: ["Businesses"]
       security: [{"bearerAuth": []}]
       summary: "Read business and assignments"
-      description: "PLATFORM_ADMIN only. ERR-BIZ-001"
+      description: "Read access for PLATFORM_ADMIN, MARKETING_OPERATOR, ANALYST_VIEWER, CAMPAIGN_MANAGER, CRM_OCR_OPERATOR and ANALYST. ERR-BIZ-001"
       parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
         "200":
@@ -4168,7 +4228,7 @@ paths:
       tags: ["Businesses"]
       security: [{"bearerAuth": []}]
       summary: "List exclusive domains"
-      description: "PLATFORM_ADMIN only. ERR-BIZ-001"
+      description: "Read access for PLATFORM_ADMIN, MARKETING_OPERATOR, ANALYST_VIEWER, CAMPAIGN_MANAGER, CRM_OCR_OPERATOR and ANALYST. ERR-BIZ-001"
       parameters: [{"$ref": "#/components/parameters/XRequestId"}, {"name": "business_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
         "200":

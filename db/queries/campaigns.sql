@@ -65,6 +65,7 @@ FOR UPDATE;
 SELECT * FROM public.campaigns
 WHERE deleted_at IS NULL
   AND (sqlc.narg(status)::campaign_status IS NULL OR status = sqlc.narg(status)::campaign_status)
+  AND (sqlc.narg(business_id)::uuid IS NULL OR business_id = sqlc.narg(business_id)::uuid)
   AND (sqlc.narg(segment_id)::uuid IS NULL OR segment_id = sqlc.narg(segment_id)::uuid)
   AND (created_at, campaign_id) < (@before_at::timestamptz, @before_id::uuid)
 ORDER BY created_at DESC, campaign_id DESC

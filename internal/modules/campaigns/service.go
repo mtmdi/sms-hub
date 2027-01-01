@@ -241,11 +241,11 @@ func (s *Service) GetCampaign(ctx context.Context, actor Actor, campaignID strin
 }
 
 // ListCampaigns implements API-CMP-02.
-func (s *Service) ListCampaigns(ctx context.Context, actor Actor, status, segmentID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
+func (s *Service) ListCampaigns(ctx context.Context, actor Actor, status, segmentID, businessID *string, beforeAt *time.Time, beforeID string, limit int) ([]Campaign, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	items, err := s.repo.ListCampaigns(ctx, status, segmentID, beforeAt, beforeID, limit)
+	items, err := s.repo.ListCampaigns(ctx, status, segmentID, businessID, beforeAt, beforeID, limit)
 	if err != nil {
 		return nil, err
 	}

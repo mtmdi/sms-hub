@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mtmdi/sms-hub/internal/modules/auth"
 	"net/http/httptest"
@@ -42,7 +43,7 @@ func TestBusinessAPI(t *testing.T) {
 	r := chi.NewRouter()
 	key := []byte(strings.Repeat("x", 32))
 	RegisterRoutes(r, p, auth.BearerAuthMiddleware(key, time.Now), stub{})
-	role := "ANALYST"
+	role := "UNKNOWN"
 	i := time.Now().UnixNano() % 100000000000
 	call := func(method, path, body string, status int) map[string]any {
 		t.Helper()
@@ -106,6 +107,30 @@ func TestBusinessAPI(t *testing.T) {
 		call("PUT", id+"/sender-lines", fmt.Sprintf(`{"sender_lines":[{"sender_line_id":"%s","is_default":true}]}`, line), 200)
 		if len(call("GET", id, "", 200)["sender_lines"].([]any)) != 1 {
 			t.Fatal("assignment")
+		}
+	}
+}
+
+func TestBusinessReadRoles(t *testing.T) {
+	key := []byte("test")
+	r := chi.NewRouter()
+	register(r, auth.BearerAuthMiddleware(key, time.Now), stub{}, func(context.Context, func(pgx.Tx) error) error { return nil })
+	for _, role := range []string{"MARKETING_OPERATOR", "ANALYST_VIEWER", "ANALYST", "CRM_OCR_OPERATOR", "CAMPAIGN_MANAGER"} {
+		token, _ := auth.SignAdminJWT(auth.AdminClaims{Subject: "test", Roles: []string{role}, ExpiresAt: time.Now().Unix() + 60}, key)
+		for _, ep := range endpoints {
+			method, path, _ := strings.Cut(ep, " ")
+			path = strings.ReplaceAll(path, "{business_id}", "01940000-0000-7000-8000-000000000001")
+			req := httptest.NewRequest(method, "/api/v1/businesses"+path, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			want := 403
+			if method == "GET" {
+				want = 200
+			}
+			if w.Code != want {
+				t.Errorf("%s %s: %d", role, ep, w.Code)
+			}
 		}
 	}
 }
