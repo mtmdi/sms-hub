@@ -49,3 +49,8 @@ Thumbs.db
 *.sql.gz
 tmp/
 /data/ocr-raw/
+
+# Playwright reports, screenshots and traces
+/web/playwright-report/
+/web/test-results/
+/web/blob-report/
