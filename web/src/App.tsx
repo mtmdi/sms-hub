@@ -9,6 +9,8 @@ import { Segments } from "./features/segments/Segments";
 import { Campaigns } from "./features/campaigns/Campaigns";
 import { Ocr } from "./features/ocr/Ocr";
 import { Otp } from "./features/otp/Otp";
+import { lazy, Suspense } from "react";
+const Analytics = lazy(() => import("./features/analytics/Analytics"));
 function Protected() {
   const { user, admin, contacts, segments } = useSession();
   return (
@@ -43,9 +45,13 @@ function Protected() {
         <Route
           path="/analytics"
           element={
-            <section className="empty">
-              <h1>تحلیل کلیک و هزینه</h1>برنامه‌ریزی برای مرحله ۳
-            </section>
+            <Suspense
+              fallback={
+                <div role="status" className="skeleton" aria-label="بارگیری" />
+              }
+            >
+              <Analytics />
+            </Suspense>
           }
         />
         <Route
