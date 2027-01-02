@@ -20,14 +20,16 @@ import {
   Sun,
   Moon,
   LogOut,
+  KeyRound,
   Menu,
 } from "lucide-react";
-import { useSession } from "../auth/Session";
+import { useSession, ChangePassword } from "../auth/Session";
 import { useRows } from "../api/client";
 import { ErrorBox } from "../components/ui";
 export const Business = createContext("");
 export const useBusiness = () => useContext(Business);
 export function Shell({ children }: { children: ReactNode }) {
+  const [changing, setChanging] = useState(false);
   const { user, admin, contacts, segments, logout } = useSession();
   const [dark, theme] = useState(() => localStorage.theme === "dark"),
     [open, nav] = useState(false),
@@ -36,7 +38,10 @@ export function Shell({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.theme = dark ? "dark" : "light";
   }, [dark]);
-  const canRead = admin || segments || user.roles.some((r) => ["ANALYST", "ANALYST_VIEWER"].includes(r));
+  const canRead =
+    admin ||
+    segments ||
+    user.roles.some((r) => ["ANALYST", "ANALYST_VIEWER"].includes(r));
   const businesses = useRows<{ name_fa: string; business_id: string }>(
     "/businesses",
     { status: "ACTIVE" },
@@ -127,10 +132,18 @@ export function Shell({ children }: { children: ReactNode }) {
           <button aria-label="تغییر پوسته" onClick={() => theme(!dark)}>
             {dark ? <Sun /> : <Moon />}
           </button>
+          <button
+            aria-label="تغییر رمز عبور"
+            title="تغییر رمز عبور"
+            onClick={() => setChanging(true)}
+          >
+            <KeyRound />
+          </button>
           <button aria-label="خروج" onClick={logout}>
             <LogOut />
           </button>
         </header>
+        {changing && <ChangePassword close={() => setChanging(false)} />}
         <main>
           <ErrorBox error={businesses.error} retry={businesses.refetch} />
           <Business.Provider value={id} key={id}>

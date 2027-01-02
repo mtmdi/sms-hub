@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from "@playwright/test";
-import { fixtures, phone, jwt, secret } from "./api";
+import { loginProbe, fixtures, phone, jwt, secret } from "./api";
 export { expect };
 export const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -17,11 +17,17 @@ export const test = base.extend<{
       const issues: string[] = [];
       const inspections: Promise<void>[] = [];
       function inspect(value: string) {
-        if (live && process.env.PLAYWRIGHT_LIVE_TOKEN && value.includes(process.env.PLAYWRIGHT_LIVE_TOKEN))
+        if (
+          live &&
+          process.env.PLAYWRIGHT_LIVE_TOKEN &&
+          value.includes(process.env.PLAYWRIGHT_LIVE_TOKEN)
+        )
           issues.push("live credential in console");
         value = value.replace(/[۰-۹٠-٩]/g, (c) => String(c.charCodeAt(0) & 15));
         if (
-          [phone, phone.slice(3), jwt, secret].some((s) => value.includes(s)) ||
+          [loginProbe, phone, phone.slice(3), jwt, secret].some((s) =>
+            value.includes(s),
+          ) ||
           /x-api-key|bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.|(?:\+98|0)9\d{9}/i.test(
             value,
           )

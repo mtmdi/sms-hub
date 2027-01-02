@@ -13,7 +13,7 @@ import { Businesses, Domains, Lines } from "../features/businesses/Businesses";
 import { Business } from "./Shell";
 import { Contacts, ContactForm } from "../features/crm/Contacts";
 import { Segments } from "../features/segments/Segments";
-import { Session } from "../auth/Session";
+import { Session, ChangePassword } from "../auth/Session";
 import { sessionKey } from "../api/client";
 const mock = vi.fn<(path: string, opts: RequestInit) => Promise<Response>>();
 beforeEach(() => {
@@ -58,6 +58,7 @@ it("exchanges PKCE and hydrates before showing protected content", async () => {
   );
   mount(<Session>protected</Session>);
   expect(screen.queryByText("protected")).toBeNull();
+  click("ورود سازمانی (OIDC)");
   fireEvent.change(screen.getByLabelText("کد ورود سازمانی"), {
     target: { value: "sample" },
   });
@@ -156,7 +157,9 @@ it("scopes contact query and confirmed marketing consent", async () => {
   mount(<Contacts />);
   await screen.findByText("نمونه");
   click("لغو تبلیغات");
-  expect(mock.mock.calls.find(([url]) => url.startsWith("/api/v1/contacts?"))?.[0]).toContain("business_id=brand");
+  expect(
+    mock.mock.calls.find(([url]) => url.startsWith("/api/v1/contacts?"))?.[0],
+  ).toContain("business_id=brand");
   await waitFor(() =>
     expect(mock).toHaveBeenCalledWith(
       "/api/v1/contacts/c/opt-out",
@@ -252,7 +255,13 @@ it("submits Gregorian contact without age and a typed numeric custom field", asy
       expect.objectContaining({ method: "POST" }),
     ),
   );
-  const body = JSON.parse(String(mock.mock.calls.find(([path, opts]) => path === "/api/v1/contacts" && opts.method === "POST")?.[1].body));
+  const body = JSON.parse(
+    String(
+      mock.mock.calls.find(
+        ([path, opts]) => path === "/api/v1/contacts" && opts.method === "POST",
+      )?.[1].body,
+    ),
+  );
   expect(body).toMatchObject({
     birth_date: "1991-08-12",
     birth_year: 1991,
@@ -282,4 +291,49 @@ it("saves a reusable segment without the preview business scope", async () => {
       }),
     ),
   );
+});
+
+it("uses credentials by default and hides account state on rejection", async () => {
+  mock
+    .mockResolvedValueOnce(
+      Response.json({ error_code: "ERR-AUTH-001" }, { status: 401 }),
+    )
+    .mockResolvedValueOnce(Response.json({ access_token: crypto.randomUUID() }))
+    .mockResolvedValueOnce(
+      Response.json({ roles: ["PLATFORM_ADMIN"], is_active: true }),
+    );
+  mount(<Session>protected</Session>);
+  const email = screen.getByLabelText("ایمیل سازمانی");
+  expect(email.getAttribute("autocomplete")).toBe("username");
+  click("ورود با توکن موجود");
+  expect(screen.getByLabelText("توکن دسترسی سازمانی")).toBeTruthy();
+  click("ورود با ایمیل و رمز عبور");
+  fireEvent.change(screen.getByLabelText("ایمیل سازمانی"), {
+    target: { value: "qa@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("رمز عبور"), {
+    target: { value: crypto.randomUUID() },
+  });
+  click("ورود به سامانه");
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "ایمیل یا رمز عبور نادرست است",
+  );
+  click("ورود به سامانه");
+  await screen.findByText("protected");
+});
+it("checks password confirmation before changing and signing out", async () => {
+  mock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  mount(<ChangePassword close={() => {}} />);
+  const fill = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const next = crypto.randomUUID();
+  fill("رمز عبور فعلی", crypto.randomUUID());
+  fill("رمز عبور جدید", next);
+  fill("تکرار رمز عبور جدید", crypto.randomUUID());
+  click("ذخیره رمز جدید");
+  expect(mock).not.toHaveBeenCalled();
+  fill("تکرار رمز عبور جدید", next);
+  click("ذخیره رمز جدید");
+  await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+  expect(mock.mock.calls[0][0]).toBe("/api/v1/auth/change-password");
 });
