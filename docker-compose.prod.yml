@@ -1,0 +1,94 @@
+# Compose 2.24.4+. Generate the placeholder file with make prod-env-example.
+# env SMSHUB_ENV=production
+# env PGHOST=db.example
+# env PGPORT=5432
+# env PGDATABASE=smshub_prod
+# env PGSSLMODE=require
+# env SMSHUB_DB_MIGRATOR_USER=smshub_prod_migrator
+# env SMSHUB_DB_MIGRATOR_PASSWORD=CHANGE_ME_SMSHUB_DB_MIGRATOR_PASSWORD
+# env SMSHUB_DB_APP_USER=smshub_prod_app
+# env SMSHUB_DB_APP_PASSWORD=CHANGE_ME_SMSHUB_DB_APP_PASSWORD
+# env SMSHUB_DB_EDGE_RO_USER=smshub_prod_edge_ro
+# env SMSHUB_DB_EDGE_RO_PASSWORD=CHANGE_ME_SMSHUB_DB_EDGE_RO_PASSWORD
+# env SMSHUB_DB_MIGRATOR_URL="postgresql://${SMSHUB_DB_MIGRATOR_USER}:${SMSHUB_DB_MIGRATOR_PASSWORD}@${PGHOST}:${PGPORT}/${PGDATABASE}?sslmode=${PGSSLMODE}&application_name=smshub_prod_migrator"
+# env SMSHUB_DB_APP_URL="postgresql://${SMSHUB_DB_APP_USER}:${SMSHUB_DB_APP_PASSWORD}@${PGHOST}:${PGPORT}/${PGDATABASE}?sslmode=${PGSSLMODE}&application_name=smshub_prod_app"
+# env SMSHUB_DB_EDGE_RO_URL="postgresql://${SMSHUB_DB_EDGE_RO_USER}:${SMSHUB_DB_EDGE_RO_PASSWORD}@${PGHOST}:${PGPORT}/${PGDATABASE}?sslmode=${PGSSLMODE}&application_name=smshub_prod_edge_ro"
+# env RABBITMQ_OTP_PASSWORD=CHANGE_ME_RABBITMQ_OTP_PASSWORD
+# env RABBITMQ_CORE_PASSWORD=CHANGE_ME_RABBITMQ_CORE_PASSWORD
+# env RABBITMQ_OCR_PASSWORD=CHANGE_ME_RABBITMQ_OCR_PASSWORD
+# env MINIO_ROOT_USER=CHANGE_ME_MINIO_ROOT_USER
+# env MINIO_ROOT_PASSWORD=CHANGE_ME_MINIO_ROOT_PASSWORD
+# env MATOMO_DB_ROOT_PASSWORD=CHANGE_ME_MATOMO_DB_ROOT_PASSWORD
+# env MATOMO_DB_PASSWORD=CHANGE_ME_MATOMO_DB_PASSWORD
+# env MATOMO_URL=https://analytics.example/matomo.php
+# env MATOMO_SITE_ID=CHANGE_ME_MATOMO_SITE_ID
+# env MATOMO_TOKEN_AUTH=CHANGE_ME_MATOMO_TOKEN_AUTH
+# env EDGE_TRACKING_HOSTS=anmd.example,mnchn.example
+# env EDGE_DATACENTER_CIDRS=CHANGE_ME_EDGE_DATACENTER_CIDRS
+# env ANALYTICS_REPORTABLE_KEYS=CHANGE_ME_ANALYTICS_REPORTABLE_KEYS
+# env REDIS_OTP_APPENDONLY=no
+# env ADMIN_JWT_SECRET=CHANGE_ME_ADMIN_JWT_SECRET
+# env OTP_AUTH_PEPPER=CHANGE_ME_OTP_AUTH_PEPPER
+# env OTP_AEAD_KEY_HEX=CHANGE_ME_OTP_AEAD_KEY_HEX
+# env ASANAK_BASE_URL=https://provider.example/v2rest
+# env ASANAK_USERNAME=CHANGE_ME_ASANAK_USERNAME
+# env ASANAK_PASSWORD=CHANGE_ME_ASANAK_PASSWORD
+# env ASANAK_ACCOUNT_GROUP_ID=CHANGE_ME_ASANAK_ACCOUNT_GROUP_ID
+# env ASANAK_SERVICE_LINE_1=CHANGE_ME_ASANAK_SERVICE_LINE_1
+# env ASANAK_SERVICE_LINE_2=CHANGE_ME_ASANAK_SERVICE_LINE_2
+# env ASANAK_PROMO_LINE_1=CHANGE_ME_ASANAK_PROMO_LINE_1
+# env WEB_PORT=3000
+# env OIDC_ISSUER=https://identity.example
+# env OIDC_TOKEN_URL=https://identity.example/token
+# env OIDC_REDIRECT_URI=https://admin.example/auth/callback
+# env OIDC_CLIENT_ID=CHANGE_ME_OIDC_CLIENT_ID
+# env OIDC_CLIENT_SECRET=CHANGE_ME_OIDC_CLIENT_SECRET
+# env OIDC_PUBLIC_KEY=CHANGE_ME_OIDC_PUBLIC_KEY
+
+x-prod: &prod
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  environment:
+    SMSHUB_ENV: production
+    PGSSLMODE: require
+  cpus: "1.0"
+  mem_limit: 512m
+
+services:
+  api:
+    <<: *prod
+    ports: !reset []
+  worker-otp:
+    <<: *prod
+  worker-bulk:
+    <<: *prod
+  worker-analytics:
+    <<: *prod
+  redirector:
+    <<: *prod
+    ports: !override ["127.0.0.1:8081:8081"]
+  ocr-worker:
+    <<: *prod
+    cpus: "2.0"
+    mem_limit: 2g
+  web:
+    <<: *prod
+    mem_limit: 128m
+    ports: !override ["127.0.0.1:${WEB_PORT:-3000}:8080"]
+  rabbitmq:
+    ports: !reset []
+  rabbitmq-otp:
+    ports: !reset []
+  redis-otp:
+    ports: !reset []
+    command: !override ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--appendonly", "no", "--save", ""]
+  redis-edge:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  matomo:
+    ports: !reset []

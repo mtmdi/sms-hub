@@ -65,6 +65,107 @@ cleanup() {
 trap cleanup EXIT
 
 sh -n infra/minio/init-bucket.sh
+# Validate an isolated copy of the placeholder template. Never render runtime credentials.
+verify_prod() (
+    set -eu
+    template="$verification_dir/.env.prod.example"
+    trap 'unlink "$template"' EXIT
+    sed -n 's/^# env //p' docker-compose.prod.yml > "$template"
+    "$PYTHON" - <<'PROD'
+from pathlib import Path
+import re
+
+sql = Path("infra/postgres/bootstrap/02_smshub_prod_db_and_roles.sql").read_text()
+assert not re.search(r"(?i)alter\s+system|smshub_dev|pg_hba|postgresql\.conf|drop\s+", sql)
+assert "CREATE DATABASE smshub_prod OWNER smshub_prod_migrator" in sql
+assert "REVOKE CONNECT ON DATABASE smshub_prod FROM PUBLIC" in sql
+assert "REVOKE ALL ON SCHEMA public FROM PUBLIC" in sql
+assert sql.index(r"\connect smshub_prod") < sql.index("CREATE EXTENSION")
+for role, limit, timeout in [("migrator",5,60), ("app",30,15), ("edge_ro",20,2)]:
+    assert ":'" + role + "_pw'" in sql
+    name = "smshub_prod_" + role
+    for verb in ("CREATE", "ALTER"):
+        assert re.search(verb + " ROLE " + name + r" WITH LOGIN NOSUPERUSER .*CONNECTION LIMIT " + str(limit) + r" PASSWORD %L", sql)
+    assert f"ALTER ROLE {name} SET statement_timeout = '{timeout}s'" in sql
+for ext in ("pgcrypto", "pg_trgm", "btree_gin", "btree_gist"):
+    assert f"CREATE EXTENSION IF NOT EXISTS {ext};" in sql
+defaults = sql.split("ALTER DEFAULT PRIVILEGES")[1:]
+assert len(defaults) == 2 and all("TO smshub_prod_app;" in x and "edge_ro" not in x for x in defaults)
+
+edge = Path("infra/edge-proxy")
+public = (edge / "nginx-branded-domains.conf.template").read_text()
+admin = (edge / "nginx-admin-internal.conf.template").read_text()
+for conf in (public, admin):
+    assert "listen 443 ssl;" in conf and "ssl_protocols TLSv1.2 TLSv1.3;" in conf
+    assert "access_log off;" in conf and "Strict-Transport-Security" in conf
+    assert "proxy_set_header Host $host;" in conf
+assert "allow 192.0.2.0/24;" in admin and "deny all;" in admin
+assert "client_max_body_size 64m;" in admin and "proxy_pass http://smshub-web;" in admin
+assert "limit_req zone=" in public and "proxy_pass http://smshub-redirector;" in public
+assert public.count("proxy_pass ") == 3
+for path in ("matomo.php", "matomo.js"):
+    block = public.split("location = /t/" + path + " {", 1)[1].split("\n    }", 1)[0]
+    assert "proxy_set_header Host analytics.example;" in block
+    assert "proxy_ssl_verify on;" in block and "proxy_pass https://analytics.example/" + path + ";" in block
+for path in ("/index.php", "/matomo/", "/config/", "/core/"):
+    assert re.search(r"location (?:=|\^~) " + re.escape(path) + r" \{ return 404; \}", public)
+overlay = Path("docker-compose.prod.yml").read_text()
+assert "smshub_dev" not in overlay and "PGSSLMODE=require" in overlay
+for svc in ("rabbitmq", "rabbitmq-otp", "redis-otp", "redis-edge", "minio", "api", "matomo"):
+    assert re.search(r"^  "+svc+r":\n(?:    <<: \*prod\n)?    ports: !reset \[\]", overlay,re.M)
+for name in ("api","worker-bulk","worker-otp","worker-analytics","web","redirector","ocr-worker"):
+    assert f"  {name}:\n    <<: *prod" in overlay
+assert "SMSHUB_ENV: production" in overlay and "PGSSLMODE: require" in overlay
+assert "max-size:" in overlay and "max-file:" in overlay
+print("PASS production bootstrap, proxy boundaries and override structure")
+PROD
+    if command -v "$DOCKER" >/dev/null 2>&1 && "$DOCKER" compose version >/dev/null 2>&1; then
+        set -- "$DOCKER" compose
+    elif command -v docker-compose >/dev/null 2>&1; then
+        set -- docker-compose
+    else
+        echo "SKIP: Compose v2 unavailable for production merge validation"
+        exit 0
+    fi
+    set -- "$@" --env-file "$template" --file docker-compose.yml --file docker-compose.apps.yml --file docker-compose.prod.yml config
+    "$@" --quiet
+    "$@" --format json | "$PYTHON" -c '
+import json, sys
+from urllib.parse import urlsplit, parse_qs
+cfg = json.load(sys.stdin)
+services = cfg["services"]
+assert not {"matomo","matomo-db"}.intersection(services)
+assert cfg["networks"]["ocr_isolated"]["internal"]
+assert set(services["ocr-worker"]["networks"]) == {"ocr_isolated"}
+for name in ("redirector","web"):
+    assert set(services[name]["networks"]) == {"dmz_net","core_internal"}
+published = {k:v["ports"] for k,v in services.items() if v.get("ports")}
+assert set(published) == {"web","redirector"}
+for name, target in [("web",8080), ("redirector",8081)]:
+    port, = published[name]
+    assert port["host_ip"] == "127.0.0.1" and port["target"] == target
+for name in ("api","worker-otp","worker-bulk","worker-analytics","web","redirector","ocr-worker"):
+    svc = services[name]
+    env = svc["environment"]
+    assert env["SMSHUB_ENV"] == "production" and env["PGSSLMODE"] == "require"
+    assert svc["logging"]["driver"] == "json-file" and svc["mem_limit"] and float(svc["cpus"]) > 0
+    keys = {key for key in env if key.startswith("SMSHUB_DB_")}
+    if name in ("ocr-worker","web"):
+        assert not keys
+        continue
+    role = "edge_ro" if name == "redirector" else "app"
+    key = "SMSHUB_DB_" + role.upper() + "_URL"
+    assert keys == {key}
+    url = urlsplit(env[key])
+    assert url.username == "smshub_prod_" + role and url.path == "/smshub_prod"
+    assert parse_qs(url.query)["sslmode"] == ["require"]
+print("PASS production Compose model, loopback, role and network isolation")'
+)
+verify_prod
+if [ "${1:-}" = "--prod-only" ]; then
+    exit 0
+fi
+
 sh -n scripts/verify-phase1a.sh
 
 # Execute the actual Compose Python command using isolated synthetic credentials.
