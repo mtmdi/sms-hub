@@ -34,6 +34,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "set-password" || auth.SetPassword(os.Args[2:], os.Stdin, os.Stdout) != nil {
+			os.Stderr.WriteString("Admin password provisioning failed\n")
+			os.Exit(1)
+		}
+		return
+	}
 	cfg, err := config.Load(config.ServiceAPI)
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("failed to load config", slog.String("error", err.Error()))
@@ -122,7 +129,7 @@ func main() {
 	})
 
 	bearerMW := auth.BearerAuthMiddleware([]byte(cfg.AdminJWTSecret), time.Now)
-	auth.RegisterSessions(router, []byte(cfg.AdminJWTSecret), os.Getenv("OIDC_REDIRECT_URI"), auth.ConfiguredOIDC(), auth.ActiveAdmin(pool), auth.NewRedisRefreshStore(redisOTP))
+	auth.RegisterSessions(router, []byte(cfg.AdminJWTSecret), os.Getenv("OIDC_REDIRECT_URI"), auth.ConfiguredOIDC(), auth.ActiveAdmin(pool), auth.NewRedisRefreshStore(redisOTP), pool)
 	crm.RegisterGeo(router, sqlcgen.New(pool), bearerMW)
 	router.With(bearerMW).Get("/api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := auth.AdminFromContext(r.Context())
