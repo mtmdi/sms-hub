@@ -589,6 +589,20 @@ components:
           items:
             $ref: "#/components/schemas/ProblemFieldError"
 
+    PasswordLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+        new_password: {type: string, format: password, writeOnly: true, minLength: 12, maxLength: 1024}
     OidcLoginRequest:
       type: object
       additionalProperties: false
@@ -2644,7 +2658,8 @@ paths:
       operationId: API-AUTH-01
       tags: [Auth]
       security: []
-      summary: "Exchange organizational OIDC authorization code with PKCE"
+      summary: "Sign in with email and password or exchange an OIDC code with PKCE"
+      description: "API-AUTH-01 accepts either body. Invalid, inactive, locked and unconfigured accounts receive 401 ERR-AUTH-001. Five failures lock password access for 15 minutes."
       parameters:
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -2658,7 +2673,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/OidcLoginRequest"
+              oneOf:
+                - $ref: "#/components/schemas/OidcLoginRequest"
+                - $ref: "#/components/schemas/PasswordLoginRequest"
       responses:
         "200":
           description: "Authenticated admin session"
@@ -2671,6 +2688,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminSession"
+        default:
+          $ref: "#/components/responses/ProblemResponse"
+
+  /api/v1/auth/change-password:
+    post:
+      operationId: API-AUTH-05
+      tags: [Auth]
+      security: [{bearerAuth: []}]
+      summary: "Verify the current password, change it and invalidate all refresh sessions"
+      parameters:
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "204":
+          description: "Sign in again with the new password"
+        "401":
+          $ref: "#/components/responses/ProblemResponse"
+        "422":
+          $ref: "#/components/responses/ProblemResponse"
         default:
           $ref: "#/components/responses/ProblemResponse"
 

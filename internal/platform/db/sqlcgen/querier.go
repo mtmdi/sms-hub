@@ -76,6 +76,7 @@ type Querier interface {
 	// Phase 5A Campaign lifecycle, snapshot materialization, short links, bulk dispatch,
 	// dual DLR reconciliation, and immutable cost ledger queries (SPEC-02, SPEC-04B, INV-001, INV-003).
 	CreateCampaign(ctx context.Context, arg CreateCampaignParams) (Campaign, error)
+	CreateLocalAdmin(ctx context.Context, arg CreateLocalAdminParams) error
 	// Organizational OTP gateway, client app, template, dispatch, and billing queries.
 	// Plaintext OTP codes and rendered OTP bodies are NEVER persisted (SPEC-04C, BR-OTP-010).
 	CreateOTPClientApp(ctx context.Context, arg CreateOTPClientAppParams) (CreateOTPClientAppRow, error)
@@ -84,9 +85,9 @@ type Querier interface {
 	FinalizeCampaignSnapshot(ctx context.Context, arg FinalizeCampaignSnapshotParams) (Campaign, error)
 	FirstClickTimes(ctx context.Context, arg FirstClickTimesParams) ([]float64, error)
 	GetActiveOTPTemplateByKeyAndProvider(ctx context.Context, arg GetActiveOTPTemplateByKeyAndProviderParams) (OtpTemplate, error)
-	GetAdminUserByID(ctx context.Context, adminUserID string) (AdminUser, error)
+	GetAdminUserByID(ctx context.Context, adminUserID string) (GetAdminUserByIDRow, error)
 	// Auth and append-only audit log queries matching SPEC-02 and SPEC-04C.
-	GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (AdminUser, error)
+	GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (GetAdminUserBySubjectRow, error)
 	GetAttemptLedgerNetIRR(ctx context.Context, attemptID string) (int64, error)
 	GetCampaignAttemptForDLRByLocalID(ctx context.Context, arg GetCampaignAttemptForDLRByLocalIDParams) (GetCampaignAttemptForDLRByLocalIDRow, error)
 	GetCampaignAttemptForDLRByVendorID(ctx context.Context, arg GetCampaignAttemptForDLRByVendorIDParams) (GetCampaignAttemptForDLRByVendorIDRow, error)
@@ -138,6 +139,8 @@ type Querier interface {
 	ListRunningCampaigns(ctx context.Context, limitCount int32) ([]Campaign, error)
 	ListSMSProvidersFiltered(ctx context.Context, arg ListSMSProvidersFilteredParams) ([]ListSMSProvidersFilteredRow, error)
 	LockContactForDispatch(ctx context.Context, contactID string) (LockContactForDispatchRow, error)
+	LockPasswordAccount(ctx context.Context, emailAddress string) (LockPasswordAccountRow, error)
+	LogPasswordAction(ctx context.Context, arg LogPasswordActionParams) error
 	MarkCampaignFailed(ctx context.Context, arg MarkCampaignFailedParams) (Campaign, error)
 	MarkContactTelecomBlacklistedFromDLR(ctx context.Context, arg MarkContactTelecomBlacklistedFromDLRParams) error
 	MarkMessageOutboxPublished(ctx context.Context, arg MarkMessageOutboxPublishedParams) error
@@ -155,11 +158,14 @@ type Querier interface {
 	PauseCampaign(ctx context.Context, arg PauseCampaignParams) (Campaign, error)
 	PublishEdgeShortLinksForCampaignRevision(ctx context.Context, arg PublishEdgeShortLinksForCampaignRevisionParams) error
 	RecordClick(ctx context.Context, arg RecordClickParams) (int64, error)
+	RecordPasswordFailure(ctx context.Context, adminUserID string) error
+	ResetPasswordFailures(ctx context.Context, adminUserID string) error
 	ResolveEdgeCode(ctx context.Context, arg ResolveEdgeCodeParams) (VEdgeShortLink, error)
 	ResumeCampaign(ctx context.Context, arg ResumeCampaignParams) (Campaign, error)
 	RevokeStaleShortLinksForCampaign(ctx context.Context, arg RevokeStaleShortLinksForCampaignParams) error
 	TrackingAudit(ctx context.Context, arg TrackingAuditParams) error
 	TrackingHosts(ctx context.Context, arg TrackingHostsParams) ([]FirstPartyTrackingDomain, error)
+	UpdateAdminPassword(ctx context.Context, arg UpdateAdminPasswordParams) error
 	UpdateCampaignAttemptOutcome(ctx context.Context, arg UpdateCampaignAttemptOutcomeParams) error
 	UpdateCampaignRecipientAfterDispatch(ctx context.Context, arg UpdateCampaignRecipientAfterDispatchParams) error
 	UpdateCampaignWithVersion(ctx context.Context, arg UpdateCampaignWithVersionParams) (Campaign, error)
