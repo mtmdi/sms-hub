@@ -1,5 +1,5 @@
 import { test, expect, button } from "./fixtures/appFixture";
-import { phone, uid } from "./fixtures/api";
+import { loginProbe, phone, uid } from "./fixtures/api";
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
@@ -10,6 +10,26 @@ for (const [width, height] of [
       "RTL " + width + "x" + height + (dark ? " dark" : " light"),
       async ({ page, app }) => {
         await page.setViewportSize({ width, height });
+        await page.goto("/");
+        await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+        await expect(page.locator("html")).toHaveAttribute("lang", "fa");
+        await page.getByLabel("ایمیل سازمانی").fill("qa@example.test");
+        await page.getByLabel("رمز عبور", { exact: true }).fill(loginProbe);
+        await button(page, "نمایش رمز").click();
+        await expect(page.locator('[name="password"]')).toHaveAttribute(
+          "type",
+          "text",
+        );
+        await button(page, "پنهان کردن رمز").click();
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () => document.documentElement.scrollWidth - innerWidth,
+            ),
+          )
+          .toBeLessThanOrEqual(1);
+        await button(page, "ورود به سامانه").click();
+        await expect(button(page, "تغییر رمز عبور")).toBeVisible();
         await app.open("/contacts");
         if (dark) await button(page, "تغییر پوسته").click();
         await expect
@@ -174,7 +194,9 @@ test("@live-smoke production sign-in and protected route", async ({
     ).toBeLessThanOrEqual(1);
   }
   expect((await page.goto("/"))?.status()).toBe(200);
-  await expect(page.getByLabel("کد ورود سازمانی")).toBeVisible();
+  await expect(page.getByLabel("ایمیل سازمانی")).toBeVisible();
+  await expect(page.getByLabel("رمز عبور", { exact: true })).toBeVisible();
+  await expect(button(page, "ورود به سامانه")).toBeVisible();
   await layout();
   const response = await page.request.get("/api/v1/auth/me", {
     maxRedirects: 0,

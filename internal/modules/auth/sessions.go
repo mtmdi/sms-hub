@@ -44,8 +44,8 @@ type Lookup func(context.Context, Identity) (AdminClaims, error)
 func ActiveAdmin(pool *pgxpool.Pool) Lookup {
 	return func(ctx context.Context, id Identity) (AdminClaims, error) {
 		c := AdminClaims{Subject: id.Subject}
-		err := pool.QueryRow(ctx, `SELECT admin_user_id::text,coalesce(display_name,''),roles FROM admin_users
- WHERE identity_issuer=$1 AND identity_subject=$2 AND is_active AND disabled_at IS NULL AND cardinality(roles)>0`, id.Issuer, id.Subject).Scan(&c.UserID, &c.DisplayName, &c.Roles)
+		err := pool.QueryRow(ctx, `SELECT admin_user_id::text,coalesce(display_name,''),roles,coalesce(extract(epoch from password_updated_at)*1000000,0)::bigint FROM admin_users
+ WHERE identity_issuer=$1 AND identity_subject=$2 AND is_active AND disabled_at IS NULL AND cardinality(roles)>0`, id.Issuer, id.Subject).Scan(&c.UserID, &c.DisplayName, &c.Roles, &c.Generation)
 		return c, err
 	}
 }
@@ -56,9 +56,10 @@ const csrfCookie = "__Host-admin_csrf"
 var pkce = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 
 type session struct {
-	ID      Identity
-	CSRF    [32]byte
-	Expires time.Time
+	Generation int64
+	ID         Identity
+	CSRF       [32]byte
+	Expires    time.Time
 }
 
 func randomBytes(n int) []byte {
@@ -92,12 +93,17 @@ func (out response) write(w http.ResponseWriter) {
 	httpx.WriteJSON(w, 200, map[string]any{"access_token": jwt, "expires_in": 900, "token_type": "Bearer", "user": map[string]any{"admin_user_id": c.UserID, "display_name": c.DisplayName, "roles": c.Roles, "is_active": true}})
 }
 
-func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, lookup Lookup, store RefreshSessionStore) {
+func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, lookup Lookup, store RefreshSessionStore, local ...*pgxpool.Pool) {
+	var passwordsDB *passwords
+	if len(local) > 0 && local[0] != nil {
+		passwordsDB = &passwords{local[0], make(chan struct{}, 2)}
+		r.With(BearerAuthMiddleware(secret, time.Now)).Post("/api/v1/auth/change-password", passwordsDB.change)
+	}
 	u, err := url.Parse(redirect)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
+	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) || u.Host == "" || u.User != nil || u.Fragment != "" {
 		u = &url.URL{}
 	}
-	origin := "https://" + u.Host
+	origin := u.Scheme + "://" + u.Host
 	keyMaterial := hmac.New(sha256.New, secret)
 	keyMaterial.Write([]byte("auth:refresh:receipt:v1"))
 	block, err := aes.NewCipher(keyMaterial.Sum(nil))
@@ -129,12 +135,22 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 				httpx.WriteProblem(w, r, httpx.ProblemDetails{Status: 401, Title: "Unauthorized", Detail: "Session rejected", ErrorCode: "ERR-AUTH-001", Type: "urn:crm:problem:auth:001", TraceID: trace})
 			}
 			key := r.Header.Get("Idempotency-Key")
-			if u.Host == "" || r.Header.Get("Origin") != origin || !keyPattern.MatchString(key) {
+			w.Header().Set("Cache-Control", "no-store")
+			// With OIDC disabled, accept only an exact same-host browser origin.
+			requestOrigin := origin
+			if redirect == "" && passwordsDB != nil {
+				requestOrigin = "https://" + r.Host
+				if candidate, err := url.Parse("http://" + r.Host); err == nil && candidate.Host == r.Host && candidate.User == nil && (candidate.Hostname() == "localhost" || candidate.Hostname() == "127.0.0.1" || candidate.Hostname() == "::1") && r.TLS == nil {
+					requestOrigin = "http://" + r.Host
+				}
+			}
+			if requestOrigin == "://" || r.Header.Get("Origin") != requestOrigin || !keyPattern.MatchString(key) {
 				reject()
 				return
 			}
 			now := time.Now()
 			var in Login
+			var localLogin *credentials
 			logout := r.URL.Path == "/api/v1/auth/logout"
 			var old, digest [32]byte
 			if refresh {
@@ -149,13 +165,29 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 			} else {
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 				dec.DisallowUnknownFields()
-				if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || strings.TrimSpace(in.Code) == "" || len(in.Code) > 2048 || !pkce.MatchString(in.Verifier) || in.Redirect != redirect {
+				var payload json.RawMessage
+				if dec.Decode(&payload) != nil || dec.Decode(new(any)) != io.EOF {
+					reject()
+					return
+				}
+				var keys map[string]json.RawMessage
+				if json.Unmarshal(payload, &keys) != nil {
+					reject()
+					return
+				}
+				if keys["email"] != nil || keys["password"] != nil {
+					localLogin = &credentials{}
+					if passwordsDB == nil || len(keys) != 2 || json.Unmarshal(payload, localLogin) != nil || localLogin.Password == "" || len(localLogin.Password) > 4096 {
+						reject()
+						return
+					}
+				} else if redirect == "" || len(keys) != 3 || json.Unmarshal(payload, &in) != nil || strings.TrimSpace(in.Code) == "" || len(in.Code) > 2048 || !pkce.MatchString(in.Verifier) || in.Redirect != redirect {
 					reject()
 					return
 				}
 			}
 			fingerprint := hmac.New(sha256.New, secret)
-			json.NewEncoder(fingerprint).Encode([]any{key, origin, refresh, in, old, digest})
+			json.NewEncoder(fingerprint).Encode([]any{key, requestOrigin, refresh, in, localLogin, old, digest})
 			aad := fingerprint.Sum(nil)
 			ctx := r.Context()
 			prior, _, e := store.Read(ctx, sessionKey(old))
@@ -194,6 +226,11 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 					return
 				}
 				active, err := lookup(r.Context(), current.ID)
+				if err == nil && active.Generation != current.Generation {
+					_ = store.Revoke(ctx, sessionKey(saved.Current))
+					reject()
+					return
+				}
 				if err != nil || active.UserID != replay.Claims.UserID || !slices.Equal(active.Roles, replay.Claims.Roles) {
 					reject()
 					return
@@ -209,7 +246,16 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 					return
 				}
 			} else {
-				id, e := v.Exchange(r.Context(), in)
+				var id Identity
+				if localLogin != nil {
+					id, s.Generation, e = passwordsDB.check(ctx, *localLogin, "", "")
+					if e != nil {
+						passwordProblem(w, r, e)
+						return
+					}
+				} else {
+					id, e = v.Exchange(r.Context(), in)
+				}
 				if e != nil || id.Subject == "" || id.Issuer == "" {
 					reject()
 					return
@@ -217,10 +263,18 @@ func RegisterSessions(r chi.Router, secret []byte, redirect string, v Verifier, 
 				s.ID = id
 			}
 			c, e := lookup(r.Context(), s.ID)
-			if e != nil || c.UserID == "" || c.Subject != s.ID.Subject || len(c.Roles) == 0 {
+			// The database generation fences every refresh, including sessions issued
+			// through OIDC and receipts replayed on a different API replica.
+			if e == nil && refresh && c.Generation != s.Generation {
+				_ = store.Revoke(ctx, sessionKey(old))
 				reject()
 				return
 			}
+			if e != nil || localLogin != nil && c.Generation != s.Generation || c.UserID == "" || c.Subject != s.ID.Subject || len(c.Roles) == 0 {
+				reject()
+				return
+			}
+			s.Generation = c.Generation
 			c.ExpiresAt = now.Add(900 * time.Second).Unix()
 			c.TokenID = randomValue()
 			jwt, e := SignAdminJWT(c, secret)

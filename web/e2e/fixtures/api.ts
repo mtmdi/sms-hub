@@ -1,3 +1,4 @@
+export const loginProbe = crypto.randomUUID();
 import type { Route } from "@playwright/test";
 export const phone = "+98912" + "0000000",
   jwt = "eyJ0ZXN0IjoxfQ.eyJ0ZXN0IjoxfQ.synthetic",
@@ -193,6 +194,20 @@ export function fixtures() {
     const items = (items: unknown[]) => send({ items, meta });
     const bizPath = "/businesses/" + uid(1),
       ocr = "/ocr/batches/" + uid(9);
+    if (
+      path === "/auth/change-password" &&
+      method === "POST" &&
+      body.current_password &&
+      body.new_password &&
+      body.current_password !== body.new_password
+    )
+      return route.fulfill({ status: 204 });
+    if (
+      path === "/auth/login" &&
+      body.email &&
+      (!body.password || body.email !== "qa@example.test")
+    )
+      return problem(401, "ERR-AUTH-001");
     if (path === "/auth/logout" && method === "POST")
       return route.fulfill({ status: 204 });
     if (path === "/auth/login" && body.code === "expired")

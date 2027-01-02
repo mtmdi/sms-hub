@@ -13,6 +13,31 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createLocalAdmin = `-- name: CreateLocalAdmin :exec
+INSERT INTO public.admin_users (admin_user_id,identity_issuer,identity_subject,email,display_name,roles,is_active,password_hash,password_updated_at)
+VALUES ($1::uuid,'urn:smshub:local',$1::uuid::text,
+        $2::text,$3::text,ARRAY[$4::text],true,$5::text,clock_timestamp())
+`
+
+type CreateLocalAdminParams struct {
+	UserID   string `json:"user_id"`
+	Address  string `json:"address"`
+	Label    string `json:"label"`
+	RoleName string `json:"role_name"`
+	Phc      string `json:"phc"`
+}
+
+func (q *Queries) CreateLocalAdmin(ctx context.Context, arg CreateLocalAdminParams) error {
+	_, err := q.db.Exec(ctx, createLocalAdmin,
+		arg.UserID,
+		arg.Address,
+		arg.Label,
+		arg.RoleName,
+		arg.Phc,
+	)
+	return err
+}
+
 const getAdminUserByID = `-- name: GetAdminUserByID :one
 SELECT
     admin_user_id,
@@ -29,9 +54,21 @@ WHERE admin_user_id = $1
 LIMIT 1
 `
 
-func (q *Queries) GetAdminUserByID(ctx context.Context, adminUserID string) (AdminUser, error) {
+type GetAdminUserByIDRow struct {
+	AdminUserID     string             `json:"admin_user_id"`
+	IdentityIssuer  string             `json:"identity_issuer"`
+	IdentitySubject string             `json:"identity_subject"`
+	DisplayName     pgtype.Text        `json:"display_name"`
+	Roles           []string           `json:"roles"`
+	IsActive        bool               `json:"is_active"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+}
+
+func (q *Queries) GetAdminUserByID(ctx context.Context, adminUserID string) (GetAdminUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getAdminUserByID, adminUserID)
-	var i AdminUser
+	var i GetAdminUserByIDRow
 	err := row.Scan(
 		&i.AdminUserID,
 		&i.IdentityIssuer,
@@ -69,10 +106,22 @@ type GetAdminUserBySubjectParams struct {
 	IdentitySubject string `json:"identity_subject"`
 }
 
+type GetAdminUserBySubjectRow struct {
+	AdminUserID     string             `json:"admin_user_id"`
+	IdentityIssuer  string             `json:"identity_issuer"`
+	IdentitySubject string             `json:"identity_subject"`
+	DisplayName     pgtype.Text        `json:"display_name"`
+	Roles           []string           `json:"roles"`
+	IsActive        bool               `json:"is_active"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+}
+
 // Auth and append-only audit log queries matching SPEC-02 and SPEC-04C.
-func (q *Queries) GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (AdminUser, error) {
+func (q *Queries) GetAdminUserBySubject(ctx context.Context, arg GetAdminUserBySubjectParams) (GetAdminUserBySubjectRow, error) {
 	row := q.db.QueryRow(ctx, getAdminUserBySubject, arg.IdentityIssuer, arg.IdentitySubject)
-	var i AdminUser
+	var i GetAdminUserBySubjectRow
 	err := row.Scan(
 		&i.AdminUserID,
 		&i.IdentityIssuer,
@@ -152,4 +201,102 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 	var i InsertAuditLogRow
 	err := row.Scan(&i.AuditLogID, &i.CreatedAt)
 	return i, err
+}
+
+const lockPasswordAccount = `-- name: LockPasswordAccount :one
+SELECT admin_user_id, identity_issuer, identity_subject,
+       coalesce(password_hash, '')::text AS phc, roles,
+       (is_active AND disabled_at IS NULL AND cardinality(roles)>0) AS active,
+       coalesce(locked_until > clock_timestamp(), false)::boolean AS locked,
+       coalesce(extract(epoch FROM password_updated_at)*1000000,0)::bigint AS generation
+FROM public.admin_users WHERE lower(email)=lower($1::text)
+FOR UPDATE
+`
+
+type LockPasswordAccountRow struct {
+	AdminUserID     string      `json:"admin_user_id"`
+	IdentityIssuer  string      `json:"identity_issuer"`
+	IdentitySubject string      `json:"identity_subject"`
+	Phc             string      `json:"phc"`
+	Roles           []string    `json:"roles"`
+	Active          pgtype.Bool `json:"active"`
+	Locked          bool        `json:"locked"`
+	Generation      int64       `json:"generation"`
+}
+
+func (q *Queries) LockPasswordAccount(ctx context.Context, emailAddress string) (LockPasswordAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockPasswordAccount, emailAddress)
+	var i LockPasswordAccountRow
+	err := row.Scan(
+		&i.AdminUserID,
+		&i.IdentityIssuer,
+		&i.IdentitySubject,
+		&i.Phc,
+		&i.Roles,
+		&i.Active,
+		&i.Locked,
+		&i.Generation,
+	)
+	return i, err
+}
+
+const logPasswordAction = `-- name: LogPasswordAction :exec
+INSERT INTO public.audit_logs(audit_log_id,actor_user_id,action,resource_type,resource_id,operation_key,outcome)
+VALUES ($1::uuid,$2::uuid,$3::text,'admin_users',$2::uuid,$4::bytea,'SUCCEEDED')
+`
+
+type LogPasswordActionParams struct {
+	EventID string `json:"event_id"`
+	Actor   string `json:"actor"`
+	Verb    string `json:"verb"`
+	Op      []byte `json:"op"`
+}
+
+func (q *Queries) LogPasswordAction(ctx context.Context, arg LogPasswordActionParams) error {
+	_, err := q.db.Exec(ctx, logPasswordAction,
+		arg.EventID,
+		arg.Actor,
+		arg.Verb,
+		arg.Op,
+	)
+	return err
+}
+
+const recordPasswordFailure = `-- name: RecordPasswordFailure :exec
+UPDATE public.admin_users SET
+    failed_login_count = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_login_count+1 END,
+    locked_until = CASE WHEN locked_until IS NULL AND failed_login_count >= 4
+                       THEN clock_timestamp()+interval '15 minutes' END
+WHERE admin_user_id=$1
+`
+
+func (q *Queries) RecordPasswordFailure(ctx context.Context, adminUserID string) error {
+	_, err := q.db.Exec(ctx, recordPasswordFailure, adminUserID)
+	return err
+}
+
+const resetPasswordFailures = `-- name: ResetPasswordFailures :exec
+UPDATE public.admin_users SET failed_login_count=0, locked_until=NULL
+WHERE admin_user_id=$1
+`
+
+func (q *Queries) ResetPasswordFailures(ctx context.Context, adminUserID string) error {
+	_, err := q.db.Exec(ctx, resetPasswordFailures, adminUserID)
+	return err
+}
+
+const updateAdminPassword = `-- name: UpdateAdminPassword :exec
+UPDATE public.admin_users SET password_hash=$1::text,
+ password_updated_at=clock_timestamp(), updated_at=clock_timestamp(),
+ failed_login_count=0, locked_until=NULL WHERE admin_user_id=$2
+`
+
+type UpdateAdminPasswordParams struct {
+	Phc    string `json:"phc"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) UpdateAdminPassword(ctx context.Context, arg UpdateAdminPasswordParams) error {
+	_, err := q.db.Exec(ctx, updateAdminPassword, arg.Phc, arg.UserID)
+	return err
 }

@@ -39,6 +39,7 @@ var (
 
 // AdminClaims represents verified administrative JWT identity and RBAC roles.
 type AdminClaims struct {
+	Generation  int64    `json:"-"`
 	TokenID     string   `json:"jti,omitempty"`
 	Subject     string   `json:"sub"`
 	UserID      string   `json:"uid"`
@@ -74,15 +75,15 @@ type PepperVersion struct {
 
 // OTPClientPrincipal describes an authenticated OTP client application resolved from X-API-Key.
 type OTPClientPrincipal struct {
-	ClientAppID           string
-	AppKey                string
-	Scopes                []string
-	RPSLimit              int
-	PhoneCooldownSeconds  int
-	PhoneHourlyCap        int
-	PhoneDailyCap         int
+	ClientAppID            string
+	AppKey                 string
+	Scopes                 []string
+	RPSLimit               int
+	PhoneCooldownSeconds   int
+	PhoneHourlyCap         int
+	PhoneDailyCap          int
 	AmbiguousTimeoutPolicy string
-	IsActive              bool
+	IsActive               bool
 }
 
 // HasScope reports whether the OTP client holds the required scope.

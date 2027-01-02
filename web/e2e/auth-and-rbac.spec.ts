@@ -9,6 +9,7 @@ for (const manual of [true, false])
         await button(page, "ورود با توکن موجود").click();
         await page.getByLabel("توکن دسترسی سازمانی").fill(jwt);
       } else {
+        await button(page, "ورود سازمانی (OIDC)").click();
         await page.getByLabel("کد ورود سازمانی").fill("synthetic");
         await page.locator('[name="code_verifier"]').fill("a".repeat(48));
       }
@@ -42,6 +43,7 @@ for (const [role, path] of [
   });
 test("localized RFC 7807 login rejection", async ({ page }) => {
   await page.goto("/contacts");
+  await button(page, "ورود سازمانی (OIDC)").click();
   await page.getByLabel("کد ورود سازمانی").fill("expired");
   await page.locator('[name="code_verifier"]').fill("a".repeat(48));
   await button(page, "ورود").click();
@@ -52,7 +54,10 @@ test("localized RFC 7807 login rejection", async ({ page }) => {
 
 for (const role of ["MARKETING_OPERATOR", "ANALYST_VIEWER"]) {
   test("business switcher for " + role, async ({ page, app }) => {
-    await app.open(role === "MARKETING_OPERATOR" ? "/contacts" : "/analytics", role);
+    await app.open(
+      role === "MARKETING_OPERATOR" ? "/contacts" : "/analytics",
+      role,
+    );
     const selector = page.getByLabel("کسب‌وکار فعال");
     await expect(selector).toBeVisible();
     await expect(selector.locator("option")).toHaveCount(2);
@@ -60,14 +65,36 @@ for (const role of ["MARKETING_OPERATOR", "ANALYST_VIEWER"]) {
     await expect(selector).not.toHaveValue("");
   });
 }
-test("live geography and scoped campaign queries", async ({page, app}) => {
+test("live geography and scoped campaign queries", async ({ page, app }) => {
   await app.open("/contacts");
-  const city = page.waitForRequest(r => r.url().includes("/geo/cities?province_id=28"));
-  await page.getByLabel("استان", {exact:true}).selectOption("28");
+  const city = page.waitForRequest((r) =>
+    r.url().includes("/geo/cities?province_id=28"),
+  );
+  await page.getByLabel("استان", { exact: true }).selectOption("28");
   await city;
-  await expect(page.getByLabel("شهر", {exact:true}).locator("option")).toHaveCount(2);
+  await expect(
+    page.getByLabel("شهر", { exact: true }).locator("option"),
+  ).toHaveCount(2);
   await page.locator('a[href="/campaigns"]').click();
-  const scoped = page.waitForRequest(r => r.url().includes("/campaigns?business_id="));
-  await page.getByLabel("کسب‌وکار فعال").selectOption({index:1});
-  expect(new URL((await scoped).url()).searchParams.get("business_id")).toBe(await page.getByLabel("کسب‌وکار فعال").inputValue());
+  const scoped = page.waitForRequest((r) =>
+    r.url().includes("/campaigns?business_id="),
+  );
+  await page.getByLabel("کسب‌وکار فعال").selectOption({ index: 1 });
+  expect(new URL((await scoped).url()).searchParams.get("business_id")).toBe(
+    await page.getByLabel("کسب‌وکار فعال").inputValue(),
+  );
+});
+
+test("local login and change require fresh credentials", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("ایمیل سازمانی").fill("qa@example.test");
+  await page.getByLabel("رمز عبور", { exact: true }).fill(crypto.randomUUID());
+  await button(page, "ورود به سامانه").click();
+  await button(page, "تغییر رمز عبور").click();
+  const fresh = crypto.randomUUID();
+  await page.getByLabel("رمز عبور فعلی").fill(crypto.randomUUID());
+  await page.getByLabel("رمز عبور جدید", { exact: true }).fill(fresh);
+  await page.getByLabel("تکرار رمز عبور جدید").fill(fresh);
+  await button(page, "ذخیره رمز جدید").click();
+  await expect(page.getByLabel("ایمیل سازمانی")).toBeVisible();
 });

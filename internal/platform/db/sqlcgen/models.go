@@ -684,15 +684,20 @@ func (ns NullTrafficType) Value() (driver.Value, error) {
 }
 
 type AdminUser struct {
-	AdminUserID     string             `json:"admin_user_id"`
-	IdentityIssuer  string             `json:"identity_issuer"`
-	IdentitySubject string             `json:"identity_subject"`
-	DisplayName     pgtype.Text        `json:"display_name"`
-	Roles           []string           `json:"roles"`
-	IsActive        bool               `json:"is_active"`
-	CreatedAt       time.Time          `json:"created_at"`
-	UpdatedAt       time.Time          `json:"updated_at"`
-	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+	AdminUserID       string             `json:"admin_user_id"`
+	IdentityIssuer    string             `json:"identity_issuer"`
+	IdentitySubject   string             `json:"identity_subject"`
+	DisplayName       pgtype.Text        `json:"display_name"`
+	Roles             []string           `json:"roles"`
+	IsActive          bool               `json:"is_active"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+	DisabledAt        pgtype.Timestamptz `json:"disabled_at"`
+	Email             pgtype.Text        `json:"email"`
+	PasswordHash      pgtype.Text        `json:"password_hash"`
+	PasswordUpdatedAt pgtype.Timestamptz `json:"password_updated_at"`
+	FailedLoginCount  int32              `json:"failed_login_count"`
+	LockedUntil       pgtype.Timestamptz `json:"locked_until"`
 }
 
 type AuditLog struct {

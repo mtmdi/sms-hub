@@ -76,7 +76,7 @@ export class ApiError extends Error {
   }
 }
 export const sessionKey = "hub.jwt";
-// Only PKCE sessions may refresh. Never replace a manually supplied bearer
+// Only cookie-bound sessions may refresh. Never replace a manually supplied bearer
 // with credentials from a previous browser session.
 export const refreshKey = "hub.refreshable";
 export function csrfCookie() {
@@ -154,6 +154,7 @@ export async function api<T>(
       jwt &&
       !retried &&
       path !== "/auth/login" &&
+      path !== "/auth/change-password" &&
       sessionStorage.getItem(refreshKey)
     ) {
       const csrf = csrfCookie();
@@ -167,7 +168,12 @@ export async function api<T>(
       }
     }
     const p = await res.json().catch(() => ({}));
-    if (res.status === 401 && jwt && jwt === sessionStorage.getItem(sessionKey))
+    if (
+      path !== "/auth/change-password" &&
+      res.status === 401 &&
+      jwt &&
+      jwt === sessionStorage.getItem(sessionKey)
+    )
       window.dispatchEvent(new Event("expired"));
     throw new ApiError({
       ...p,

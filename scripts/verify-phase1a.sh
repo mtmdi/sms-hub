@@ -413,6 +413,15 @@ sections = re.split(r"^#### `(\w+)`$", spec, flags=re.M)
 spec_tables = dict(zip(sections[1::2], sections[2::2]))
 spec_tables.pop("v_edge_short_links")
 spec_tables.pop("v_edge_active_domains")
+password_up, password_down = [Path("db/migrations/004_admin_local_password_auth."+direction+".sql").read_text() for direction in ("up","down")]
+for ddl in (password_up, password_down):
+    assert not re.search(r"(?m)^\s*\\|:[\x22\x27]", ddl)
+columns = ["email", "password_hash", "password_updated_at", "failed_login_count", "locked_until"]
+assert re.findall(r"ADD COLUMN (\w+)", password_up) == columns
+assert re.findall(r"DROP COLUMN (\w+)", password_down) == columns[::-1]
+assert "CREATE UNIQUE INDEX ux_admin_users_lower_email ON public.admin_users (lower(email))" in password_up
+assert "DROP INDEX public.ux_admin_users_lower_email;" in password_down
+print("PASS migration 004 pure SQL and matching rollback")
 migration = Path("db/migrations/003_businesses_domains_and_consents.up.sql").read_text()
 rollback = Path("db/migrations/003_businesses_domains_and_consents.down.sql").read_text()
 for source in (migration, rollback):
@@ -442,7 +451,11 @@ assert not re.search(r"^\s*age\s", tables["contacts"], flags=re.M)
 index_pattern = r"^CREATE (?:UNIQUE )?INDEX .*?;"
 spec_indexes = set(re.findall(index_pattern, spec, flags=re.M | re.S))
 spec_indexes = {item for item in spec_indexes if "ix_contacts_loyalty_points_active" not in item}
-indexes = re.findall(index_pattern, sql, flags=re.M | re.S)
+# SPEC-02 freezes the original 109 indexes. Validate migration 004 independently.
+assert len(re.findall(index_pattern,password_up,flags=re.M|re.S)) == 1
+base_sql = sql.removesuffix(password_up)
+assert base_sql != sql
+indexes = re.findall(index_pattern, base_sql, flags=re.M | re.S)
 assert len(indexes) == len(set(indexes)) == len(spec_indexes) == 109
 assert set(indexes) == spec_indexes
 
