@@ -154,3 +154,10 @@ test-e2e-web: build-web
 test-e2e-live:
 	@test -n "$(PLAYWRIGHT_BASE_URL)" || { echo "Set PLAYWRIGHT_BASE_URL to the approved Phase 8 origin"; exit 1; }
 	PLAYWRIGHT_LIVE=1 PLAYWRIGHT_BASE_URL="$(PLAYWRIGHT_BASE_URL)" "$(NPM)" --prefix web run test:e2e
+
+.PHONY: prod-env-example verify-prod
+prod-env-example:
+	@sed -n 's/^# env //p' docker-compose.prod.yml
+
+verify-prod:
+	DOCKER="$(DOCKER)" PYTHON="$(PYTHON)" ./scripts/verify-phase1a.sh --prod-only
