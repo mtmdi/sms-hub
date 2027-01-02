@@ -451,7 +451,11 @@ assert not re.search(r"^\s*age\s", tables["contacts"], flags=re.M)
 index_pattern = r"^CREATE (?:UNIQUE )?INDEX .*?;"
 spec_indexes = set(re.findall(index_pattern, spec, flags=re.M | re.S))
 spec_indexes = {item for item in spec_indexes if "ix_contacts_loyalty_points_active" not in item}
-indexes = re.findall(index_pattern, sql, flags=re.M | re.S)
+# SPEC-02 freezes the original 109 indexes. Validate migration 004 independently.
+assert len(re.findall(index_pattern,password_up,flags=re.M|re.S)) == 1
+base_sql = sql.removesuffix(password_up)
+assert base_sql != sql
+indexes = re.findall(index_pattern, base_sql, flags=re.M | re.S)
 assert len(indexes) == len(set(indexes)) == len(spec_indexes) == 109
 assert set(indexes) == spec_indexes
 
